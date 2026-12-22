@@ -1,4 +1,172 @@
-# Coat 1.7.2 — Epicteta Lupercal
+# Coat 2.0.0 — Epicteta Lupercal
+
+Dans **Fichier → Enregistrer sous**, choisis un projet Coat ou une carte Valve 220. **Ctrl+S** met à jour le fichier actif. Utilise **.coat** pour conserver le plan 2D éditable, les groupes, annotations, arches paramétriques, images intégrées et la progression. Une carte **.map** conserve les brushes, les références de matériaux, les UV, les entités et les patches pris en charge. **Exporter en .map** crée une copie et garde le projet actif.
+
+## Clavier en 3D
+
+Dans **Préférences → Raccourcis clavier → Disposition du clavier**, le mode automatique suit Windows. Utilise ZQSD en AZERTY ou WASD en QWERTY. Maintiens Maj pour accélérer de 50 % jusqu’à 4×. Ctrl+G groupe la sélection et Ctrl+Maj+G la dissocie dans les deux vues. Choisis Personnalisée pour retrouver tes touches de déplacement.
+
+# Coat 2.0.0-preview.37 — Epicteta Lupercal
+
+La vue 3D regroupe les dessins opaques par matériau et par distance et écarte les brushes entièrement masqués dans les zones partiellement visibles. Un anticrénelage léger (FXAA) peut être désactivé dans les préférences graphiques.
+
+# Coat 2.0.0-preview.36 — Epicteta Lupercal
+
+Maj actualise le surlignage des faces même lorsque la souris reste immobile. Le contour s’affiche aussi si la face traverse le plan de coupe proche. Les brushes se dessinent depuis l’extérieur, y compris avec un matériau translucide. Les pilotes OpenGL compatibles utilisent une profondeur inversée à virgule flottante de 32 bits en perspective afin de mieux distinguer les surfaces éloignées.
+
+# Coat 2.0.0-preview.35 — Epicteta Lupercal
+
+La vue 3D écarte les faces arrière des brushes opaques et les zones entièrement masquées par une surface opaque. Les zones proches sont dessinées en premier. Les patches à deux faces et les surfaces translucides gardent leur apparence.
+
+# Coat 2.0.0-preview.34 — Epicteta Lupercal
+
+Les axes du monde restent visibles pendant les mouvements de caméra dans OpenGL. Les brushes continuent de masquer les axes selon leur profondeur.
+
+# Coat 2.0.0-preview.33 — Epicteta Lupercal
+
+La vue 3D éditable utilise OpenGL, des buffers de maillage réutilisables, un regroupement par matériau et un filtrage des zones hors champ. La grille des faces est calculée dans le shader et la sélection utilise toujours la géométrie éditable. Le rendu précédent sert de solution de secours si OpenGL ne peut pas démarrer.
+
+# Coat 2.0.0-preview.32 — Epicteta Lupercal
+
+Ouvrez les cartes Quake et Valve 220 depuis Fichier → Ouvrir. Coat reconstruit les brushes et les patches Quake III éditables et conserve leurs matériaux, leurs UV et les propriétés des entités. Enregistrez le projet en .coat ou exportez-le en .map.
+
+# Coat 2.0.0-preview.31 — Epicteta Lupercal
+
+La synchronisation Unreal transmet les textures et les UV des faces à Coat Bridge 0.2.0. Les pavés qui utilisent la même image partagent une instance de matériau, y compris les instances compatibles de TrenchBridgePython. La barre d’état signale les images ou le matériau parent manquants.
+
+# Coat 2.0.0-preview.30 — Epicteta Lupercal
+
+Options → Unreal Engine → Synchronisation Unreal envoie les pavés droits à Coat Bridge 0.1.0 dans le niveau ouvert. L’envoi couvre la scène initiale, les modifications validées, l’annulation, le rétablissement et la suppression. La barre d’état signale les formes ignorées. Le guide explique la connexion et le renvoi manuel.
+
+# Coat 2.0.0-preview.29 — Epicteta Lupercal
+
+Fichier → Exporter en OBJ permet de choisir le fichier de destination et d’exporter la sélection ou toute la scène. Les groupes de brushes deviennent des objets nommés dans le fichier Wavefront.
+
+# Coat 2.0.0-preview.28 — Epicteta Lupercal
+
+Construire reste le premier mode de Sélection et celui rétabli par Échap. Le cadre est réservé aux modes Objet, Sommet, Arête et Face. En mode Objet, le cadre peut sélectionner des groupes de brushes.
+
+# Coat 2.0.0-preview.27 — Epicteta Lupercal
+
+L’onglet Objets de l’inspecteur accepte les fichiers OBJ, FBX, GLB et STL jusqu’à 20 000 triangles après triangulation. Choisissez la taille du plus grand côté puis glissez l’aperçu dans la vue 3D ou le plan. Les fichiers importés sont conservés dans Assets/Models.
+
+Coat convertit la géométrie en brushes éditables, regroupés à la pose et inclus dans le projet et l’export .map. Le navigateur signale les conversions approximatives et permet de comparer le résultat à la source. Les surfaces ouvertes peuvent recevoir une épaisseur et les détails fins peuvent être simplifiés. Choisissez les textures dans Face.
+
+# Coat 2.0.0-preview.26 — Epicteta Lupercal
+
+Le survol en mode Sélection affiche un contour fin et uniforme. Les préférences graphiques règlent désormais la luminosité de la scène et la transparence de la grille sur les surfaces 3D.
+
+# Coat 2.0.0-preview.25 — Epicteta Lupercal
+
+Les brushes texturés, les aperçus de construction et les patches utilisent un éclairage doux lié à la caméra dans la vue 3D.
+
+# Coat 2.0.0-preview.24 — Epicteta Lupercal
+
+- Un clic sur un matériau dans Face texture les objets sélectionnés. Les faces sélectionnées explicitement restent prioritaires.
+- Dans le plan, Espace alterne entre dessus (XY), face (XZ) et droite (YZ). Espace maintenu avec un glisser conserve le panoramique. Un repère dans le coin indique les axes visibles.
+- La caméra 3D démarre en perspective avec un champ horizontal de 95°, réglable dans les préférences de caméra. Le 5 du pavé numérique alterne entre perspective et projection orthographique. Les flèches déplacent la caméra de la vue active.
+- Les deux vues partagent un fond gris foncé. Les contours de sélection suivent le panoramique du plan. En 3D, le survol d’une face souligne aussi le reste du brush avec un trait plus fin.
+- Déplacer, Pivoter et Redimensionner rejoignent la barre supérieure. Les icônes ont un intérieur gris clair et les commandes indisponibles restent visibles en gris.
+- Une nouvelle Box mesure initialement un pas de grille en épaisseur. Alt permet toujours de régler sa hauteur pendant un tracé horizontal en 3D.
+
+# Coat 2.0.0-preview.23 — Epicteta Lupercal
+
+Les icônes de la barre d’outils, des transformations et des commandes ont un trait plus fin, des angles nets et des extrémités plates.
+
+# Coat 2.0.0-preview.22 — Epicteta Lupercal
+
+Les lignes de grille sont plus fines sur les surfaces des brushes et leurs aperçus en 3D.
+
+# Coat 2.0.0-preview.21 — Epicteta Lupercal
+
+Les brushes sélectionnés affichent toutes leurs arêtes en 3D. Les portions masquées par la géométrie restent visibles avec un trait atténué.
+
+# Coat 2.0.0-preview.20 — Epicteta Lupercal
+
+Les deux barres d’outils disposent de verrous indépendants pour la projection de texture et les UV, ainsi que de deux commandes de cadrage. Le bouton souris 5 cadre la sélection dans la vue active. Le bouton 4 permute les vues.
+
+# Coat 2.0.0-preview.19 — Epicteta Lupercal
+
+L’outil Sélection crée des arches en plein cintre paramétriques dans les deux vues. Choisissez Box ou Arche, réglez le nombre de coupes dans la barre et les dimensions et l’orientation dans l’inspecteur. L’export crée un brush convexe par claveau. La conversion rend les claveaux éditables indépendamment.
+
+# Coat 2.0.0-preview.18 — Epicteta Lupercal
+
+Le repère central respecte la profondeur de la scène 3D. Les guides de déplacement suivent le centre de l’objet ou de la sélection. L’onglet Face affiche la galerie complète avec une sélection directe par miniature.
+
+# Coat 2.0.0-preview.17 — Epicteta Lupercal
+
+Dans l’aperçu UV, le glisser déplace la texture, le cercle la fait pivoter et la molette règle son échelle. Le repère central reste visible devant la géométrie 3D. Des guides en pointillés suivent la sélection pendant un déplacement.
+
+# Coat 2.0.0-preview.16 — Epicteta Lupercal
+
+Le navigateur de matériaux découvre les images dans Assets/Textures. Les curseurs U et V affichent l’échelle et la texture en direct. Le cadenas conserve les proportions. Le modificateur Miroir reflète les brushes autour du pivot actif selon X, Y ou Z. Deux thèmes rejoignent les préférences, Clair et Synthwave.
+
+# Coat 2.0.0-preview.15 — Epicteta Lupercal
+
+Les deux fenêtres partagent le même inspecteur à onglets. La vitesse de vol se règle de 0,25× à 4× autour de 480 unités par seconde, diagonales comprises. Dans Modificateurs, Différence utilise le brush sélectionné pour découper tous les brushes recoupés. Une découpe réussie consomme le brush de découpe et s’annule en une étape.
+
+# Coat 2.0.0-preview.14 — Epicteta Lupercal
+
+Le tracé 3D s’ancre à la face touchée ou au plan Z=0 dans le vide. Le plan reste fixe pendant le glisser. Les tracés sur un mur s’étendent d’un pas de grille vers l’extérieur. La vue de dessus reprend les bornes Z de la dernière sélection.
+
+# Coat 2.0.0-preview.13 — Epicteta Lupercal
+
+Les axes du monde X (rouge), Y (vert) et Z (bleu) se croisent à l’origine dans la vue 3D. Ils suivent la perspective de la caméra.
+
+# Coat 2.0.0-preview.12 — Epicteta Lupercal
+
+La vue 3D utilise un fond gris et la grille des surfaces. Le survol d’un brush sélectionné affiche les axes et les dimensions à ses coins. Sélection crée les blocs et permet de régler leur hauteur. L’inspecteur Face affiche la projection UV et le navigateur de matériaux même sans sélection. Les thèmes Classique et Bordeaux sont fournis en JSON.
+
+# Coat 2.0.0-preview.11 — Epicteta Lupercal
+
+Dans l’outil Coupe, Ctrl+Entrée parcourt les modes Garder l’arrière, Garder l’avant et Garder les deux. Entrée applique la coupe affichée. Les deux vues partagent le même aperçu.
+
+# Coat 2.0.0-preview.10 — Epicteta Lupercal
+
+Les préférences réunissent apparence, raccourcis, graphismes, caméra 3D, plan 2D et sons. La recherche couvre les réglages et les commandes. Le profil est transférable en JSON et la vitesse de la barre caméra est mémorisée entre les sessions.
+
+# Coat 2.0.0-preview.9 — Epicteta Lupercal
+
+Les six faces du bloc sont visibles dans l’aperçu de construction. Pendant une transformation, les surfaces gardent leurs couleurs, leurs textures et leur grille. À droite de la barre d’options 3D, le curseur caméra règle la vitesse de déplacement en unités par seconde.
+
+# Coat 2.0.0-preview.8 — Epicteta Lupercal
+
+Coat s’ouvre sur la perspective 3D. ZQSD déplace la caméra quand la vue 3D a le focus. Échap désactive l’outil modal et revient à la sélection. Les outils utilisent des icônes colorées. Pendant une modification, le volume est affiché avec un aperçu mat. À la validation, une onde brève parcourt les surfaces modifiées.
+
+# Coat 2.0.0-preview.7 — Epicteta Lupercal
+
+Un trait fin rouge-orangé souligne les objets sélectionnés en 3D. La jauge d’XP reste dans la fenêtre principale, même après permutation des vues. Un nouveau projet ou un projet ouvert démarre en mode Sélection dans le plan. La sortie de l’onglet Modificateurs rétablit l’inspecteur sans erreur d’indice.
+
+# Coat 2.0.0-preview.6 — Epicteta Lupercal
+
+Le plan XY et la perspective partagent les outils de brush. Déplacez ou dupliquez un objet en le glissant, extrudez une face et placez un plan de coupe depuis les deux vues. Les poignées de rotation et d’échelle, le balayage et les patches Quake III utilisent l’historique du projet. L’inspecteur Face propose le transfert par projection, par rotation ou du matériau seul. Le profil clavier TrenchBroom AZERTY est facultatif.
+
+# Coat 2.0.0-preview.5 — Epicteta Lupercal
+
+Le parallélépipède se pose sur la grille ou sur un bloc existant. Relâcher termine la construction. Sa hauteur suit le pas de grille et peut être réglée manuellement. Maj + clic sélectionne une face depuis les outils 3D et son contour reste visible. La barre 3D regroupe les commandes de construction et de modification.
+
+# Coat 2.0.0-preview.4 — Epicteta Lupercal
+
+## Édition des brushes et des surfaces
+
+Créez, coupez et cisaillez les brushes dans la vue du projet. Les poignées permettent de déplacer sommets, arêtes et faces sur la grille des surfaces. L’onglet Face règle les matériaux et les UV Valve 220. Alt-clic transfère la projection de la source sur une autre face.
+
+# Coat 2.0.0-preview.3 — Epicteta Lupercal
+
+## Barres d’outils communes en double vue
+
+Les deux vues utilisent la même barre et les mêmes commandes de sélection et de transformation. La fenêtre détachée suit le thème actif, y compris au survol. Le parallélépipède se trouve dans Formes et conserve ses réglages lors des permutations.
+
+
+## Édition en double vue
+
+Tracez la base aimantée d’une boîte en 3D et saisissez sa hauteur. Les deux vues partagent la sélection, les transformations, l’historique et l’XP du projet. Les raccourcis de grille fonctionnent depuis la vue 3D. F11 bascule le plein écran dans la fenêtre active.
+
+
+## Double vue du projet
+
+Le menu Options ouvre le plan 2D et l’aperçu 3D côte à côte ou dans deux fenêtres. Les deux boutons latéraux permutent les vues. L’aperçu 3D affiche la géométrie exportable et la sélection, avec le pas de grille du plan.
+
 
 ## 1.7.2 — Réouverture des plans allégée
 

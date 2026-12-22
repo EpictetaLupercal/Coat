@@ -17,8 +17,11 @@ internal static class Program
             LifecycleProbe.Run(args[0], args[3], output);
             return;
         }
+        if (args.Contains("--placement")) { PlacementProbe.Run(output,args.Contains("--baseline"),args.Contains("--editing")); return; }
         string source = File.ReadAllText(args[0]);
         var input = Plan.Parse(source);
+        if (args.Contains("--toolbars")) { ToolbarProbe.Run(input, output); return; }
+        if (args.Contains("--dual-view")) { DualViewProbe.Run(input); return; }
         if (args.Contains("--navigation-ab") || args.Contains("--zoom-ab"))
         {
             var helper = args.Skip(2).FirstOrDefault(arg => !arg.StartsWith("--", StringComparison.Ordinal));

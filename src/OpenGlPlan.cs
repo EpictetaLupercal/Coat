@@ -83,6 +83,8 @@ internal sealed class OpenGlPlan : Border
         background?.Dispose(); background = null; source = null; frame = null;
     }
 
+    internal void RefreshPalette() => gl?.InvalidateVisual();
+
     internal void Present(Frame next)
     {
         if (next == frame) return;
@@ -103,7 +105,8 @@ internal sealed class OpenGlPlan : Border
             using var surface = SKSurface.Create(context, target, GRSurfaceOrigin.BottomLeft, SKColorType.Rgba8888)
                 ?? throw new InvalidOperationException("OpenGL framebuffer unavailable");
             var canvas = surface.Canvas;
-            canvas.Clear(new SKColor(24, 31, 42));
+            var ink = ((SolidColorBrush)editor.PlanBackground).Color;
+            canvas.Clear(new SKColor(ink.R, ink.G, ink.B));
             canvas.Scale((float)(w / f.Size.Width), (float)(h / f.Size.Height));
             if (!ReferenceEquals(source, f.Image))
             {
@@ -202,9 +205,21 @@ internal sealed class OpenGlPlan : Border
         return bitmap;
     }
 
-    private static void DrawGrid(SKCanvas canvas, Frame f)
+    private void DrawGrid(SKCanvas canvas, Frame f)
     {
         using var paint = new SKPaint { StrokeWidth = 1 };
+        SKColor GridColor(string key)
+        {
+            var color = ((SolidColorBrush)editor.Host.ThemeBrush(key)).Color;
+            return new SKColor(color.R, color.G, color.B, color.A);
+        }
+        SKColor AxisColor(int axis)
+        {
+            var color = editor.GridAxis(axis).Color;
+            return new SKColor(color.R, color.G, color.B, color.A);
+        }
+        var x = AxisColor(editor.PlanAxes.Horizontal); var y = AxisColor(editor.PlanAxes.Vertical);
+        var major = GridColor("PlanGridMajor"); var minor = GridColor("PlanGridMinor");
         void Axis(double size, double origin, bool vertical)
         {
             double step = f.Step * f.Zoom;
@@ -213,8 +228,7 @@ internal sealed class OpenGlPlan : Border
             {
                 double index = start + i;
                 float pos = (float)(Math.Round(origin + index * step) + .5);
-                paint.Color = index == 0 ? (vertical ? new SKColor(65,86,79) : new SKColor(92,69,72)) :
-                    index % 8 == 0 ? new SKColor(50,61,76) : new SKColor(36,45,58);
+                paint.Color = index == 0 ? (vertical ? y : x) : index % 8 == 0 ? major : minor;
                 if (vertical) canvas.DrawLine(pos, 0, pos, (float)f.Size.Height, paint);
                 else canvas.DrawLine(0, pos, (float)f.Size.Width, pos, paint);
             }

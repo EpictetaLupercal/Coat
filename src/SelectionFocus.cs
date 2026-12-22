@@ -11,12 +11,13 @@ public partial class EditorCanvas
 
     private FocusView? focusView;
     internal bool IsSelectionFocused => focusView != null;
-    internal (V2 Center, double Zoom) PersistentView => focusView is { } focus ? (focus.Center, focus.Zoom) : (Center, Zoom);
+    internal (V2 Center, double Zoom) PersistentView => focusView is { } focus ? (focus.Center, focus.Zoom) : (TopCenter, Zoom);
 
     internal void ToggleSelectionFocus()
     {
         if (focusView != null) { ClearSelectionFocus(restoreView: true); return; }
         if (SelectionCount == 0) { Host.UpdateStatus(); return; }
+        SetPlanAxis(0);
         CancelGesture();
         var vertices = SelectionPoints();
         var edges = SelectionEdges();

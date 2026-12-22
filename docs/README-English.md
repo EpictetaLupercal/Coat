@@ -1,10 +1,44 @@
 # Coat user guide
 
+## Open a .map file
+
+Use **File → Open** to load a classic Quake or Valve 220 map, including Quake III Valve maps and quadratic `patchDef2` surfaces. Coat opens brushes as editable solids and keeps material names and UVs. Preview images come from the Coat texture library. Point entities and their properties are retained for re-export. Use **File → Save As** to choose a Coat project or a Valve 220 map. **Ctrl+S** updates the active file. Use **.coat** for editable 2D plans, groups, annotations, parametric arches, embedded images and project progress. A **.map** stores brush geometry, material references, UVs and supported entities and patches. **Export to .map** writes a separate copy and keeps the current project active.
+
+## 3D keyboard controls
+
+Choose **Preferences → Keyboard Shortcuts → Keyboard layout**. Automatic follows Windows. Use ZQSD on AZERTY or WASD on QWERTY. Hold Shift to move 50% faster, up to 4×. Ctrl+G groups the selection and Ctrl+Shift+G ungroups it in either view. Choose Custom to restore your own movement keys.
+
+## Unreal Live Sync (preview)
+
+1. With Unreal Editor closed, copy the separate Coat Bridge 0.2.0 plugin into the project's Plugins folder. Use a matching Unreal Engine build. Start with a disposable, non-partitioned level. Stop Play or Simulate.
+2. Open your plan and turn on **Options → Unreal Engine → Unreal Live Sync**. Save the .coat project to retain its scene ID. Save As keeps this link.
+3. In Unreal Editor choose **Tools → Connect to Coat**. The first connection sends all compatible boxes. Hover over the UE status in Coat for details. Commit a move, rotation or resize, undo, redo or delete to update the same Actors. Save the Unreal level separately.
+
+One Coat unit maps to one centimeter with X forward, Y reversed and Z up. The bridge sends rectangular brushes and rectangular parts of filled plan regions, across all levels. It skips unsupported shapes and patches. Changing a synced box into an unsupported shape removes its box representation. Blueprint bindings and custom meshes are outside this preview.
+
+For textures, provide `/Game/TrenchBridgePython/M_Texture` with a `Texture` parameter in the Unreal project. Compatible TrenchBridgePython materials are reused. The bridge saves new shared instances in `/Game/TrenchBridgePython/Materials` and images in `/Game/TrenchBridgePython/Textures`. All faces using the same image share one instance, even with different UV settings. Assets remain after deleting a box. Without the parent or with an older plugin, only geometry syncs. Hover over the UE status for details. Use images up to 32 MiB and 8192 pixels per side.
+
+The local connection uses 127.0.0.1 port 39751 and accepts one editor at a time. Only enable it with a trusted local peer. Reconnect from Tools after switching Unreal levels. **Resend Scene to Unreal** reapplies Coat transforms. Turning sync off or changing Coat projects stops listening and leaves Actors in Unreal. Deletions are tracked only during the active Coat session. Changes made in Unreal do not flow back.
+
 ## Run Coat
 
 Extract the entire ZIP, then open **Coat.exe**. Keep the executable, DLL, and JSON runtime files together. When building from source, run **app/Coat.exe**.
 
 Coat requires **Windows 10 or 11 and [.NET Desktop Runtime 8 (x64)](https://dotnet.microsoft.com/en-us/download/dotnet/8.0)**. On the download page, choose **.NET Desktop Runtime → Windows → x64**. The runtime is not bundled. No Coat installer or account is required. Once the runtime is installed, Coat works offline.
+
+## Editor Preferences
+
+Open **Edit → Editor Preferences**. Search for a setting, command or assigned key across categories. **3D Camera** controls flight speed in world units per second, right-drag look, Alt + right-drag orbit, middle-drag pan, wheel zoom and horizontal field of view. A sensitivity of **1** is the original response. The speed slider in the perspective toolbar updates the same profile automatically.
+
+**Graphics Options** controls fullscreen mode, brush textures, surface grid, orientation axes and visual feedback. **2D Plan** has independent zoom settings. Choose a startup layout under **Appearance**. Use **Export profile** to copy preferences to another machine. After **Import profile**, click **Save** to apply. Custom sound files must also be available on the destination computer.
+
+### Custom themes
+
+Copy `classic.json` or `bordeaux.json` in the `Thèmes` folder next to `Coat.exe`. Give the new file a distinct name and set `name` to the label you want in Preferences. Restart Coat, then choose the theme under **Edit → Editor Preferences → Appearance**.
+
+- `colors` contains named colors for the canvas, menus, inspector, UV view, grids, axes and decorations. Use `#RRGGBB` or `#AARRGGBB`.
+- `palette` maps the original interface colors to replacements for controls, text, icons and borders. Omitted values use the built-in defaults.
+- `darkDialogs` uses the themed control styles in dialogs when enabled.
 
 ## Minimap and project HUD
 
@@ -22,7 +56,7 @@ Use **Plugins → Open Plugin Folder…** to add Lua scripts. Reopen the menu an
 
 ## Appearance
 
-In Edit → Preferences, select Classic or Bordeaux. The theme takes effect immediately. Hover over a button to see its name and keyboard shortcut, if assigned. Hold Shift to read its description. Keyboard focus also reveals command hints. Drag the divider at the left edge of the right panel to resize it. With a selection, press **S**, **R** or **T** for Scale, Rotate or Move, then drag on the plan. These contextual keys take priority over tool shortcuts while a selection is active.
+In Edit → Preferences, select Classic, Bordeaux, Light or Synthwave. The theme takes effect immediately. Hover over a button to see its name and keyboard shortcut, if assigned. Hold Shift to read its description. Keyboard focus also reveals command hints. Drag the divider at the left edge of the right panel to resize it. With a selection, press **S**, **R** or **T** for Scale, Rotate or Move, then drag on the plan. These contextual keys take priority over tool shortcuts while a selection is active.
 
 ## Language and preferences
 
@@ -145,6 +179,51 @@ Floors are **16-unit-thick slabs**, from **Z − 16 to Z**, so the top surface m
 Output uses **Valve 220**, with a Quake game header and untextured `__TB_empty` brushes in worldspawn. Open as **Quake / Valve** in a compatible map editor and assign game materials there. This export creates walls and floors, without automatic ceilings, lights, or player starts. It does not compile a playable map. Reference images, annotations, and line styles remain in the `.coat` plan.
 
 The exporter preserves the designed dimensions; allow clearance beyond the 40 × 80-unit player size when designing passages.
+
+## Editing brushes in 3D
+
+Coat starts in **3D View**. Use **Options → Dual View** to open the plan on its own, next to the perspective, or in a second window. With the perspective focused, ZQSD move the camera and A/X move up/down. Right-drag to look around, Alt-right-drag to orbit the point under the cursor, and middle-drag to pan. Scroll to zoom. Hold the right button and scroll to adjust fly speed. Press Escape to deactivate a modal 3D tool and return to Select.
+
+| Tool | Gesture |
+| --- | --- |
+| Select | Click a brush. Ctrl-click toggles it. Choose Vertex, Edge or Face to display component handles. Drag a handle to move it on the grid. Drag in empty space to select several handles. Alt-drag moves vertically. |
+| Vertex | Shift-drag from a snapped point on a selected surface to insert a vertex. Drag vertices together to merge them. Delete removes selected vertices when the result can still enclose a volume. |
+| Box | Drag across the grid or the top of a solid. Release to create the box. Height follows the grid step. Enter a custom height or use **Match grid height** to restore the link. |
+| Brush | Click points on existing surfaces, double-click to take the vertices of a face, or drag out a rectangle. Shift-drag the base along its normal to preview the volume. Press Enter to build the convex brush. |
+| Clip | Click two or three grid points on surfaces, drag points to adjust them, or double-click a face to match its plane. Choose the front, back or both halves and press Enter. |
+| Shear | Drag a bounding-box side. Alt-drag a side vertically. Enable **Texture lock** to keep the pattern fixed to the surface. |
+
+### Camera framing and texture locks
+
+Use **Reset Camera** at the right of either toolbar to restore the default camera for that view. **Frame Selection** fits the selected elements and keeps the viewing direction in 3D. Mouse button 5 frames the focused view. Mouse button 4 swaps views in split and detached layouts.
+
+**Texture Lock** keeps brush textures attached during whole-object moves, rotations, and scales. **UV Lock** preserves the UV coordinates of corresponding corners when editing geometry. These switches are shared by both views. The U/V lock in the Face inspector independently links the texture scale fields.
+
+### Round arches
+
+With **Select** in object mode, choose **Arch** from the shape menu. Set the number of cuts next to it. Set inner width, radial thickness, extrusion depth, and orientation in the Select inspector. Drag in either view to position the center of the arch at the spring line, then release to place it. Grid snap applies to the placement point. Choose XZ or YZ for an upright arch, or XY to lay the arc in the plan.
+
+Select a placed arch to preview parameter edits in both views, then click **Apply**. **Convert to Brushes** separates the voussoirs in one undoable operation. Valve 220 export writes one convex brush per voussoir, so seven cuts produce eight brushes.
+
+**Shift-click** opens the Face inspector. **Ctrl+Shift-click** toggles additional surfaces. **Alt-click** another face to project the source material and UV axes onto it. The source remains selected. In the UV editor, left-drag to move the texture, drag the ring to rotate it, and scroll to scale both axes proportionally. Numeric fields accept expressions.
+
+Drop PNG, JPEG, BMP, GIF or TIFF files into `Assets/Textures` beside Coat.exe. The Face browser updates automatically, including subfolders. Click a thumbnail to apply its texture to all selected faces. Assigned images travel inside the Coat project.
+
+Drag the U or V scale bar to see the numeric values and face texture update during the gesture. Release to commit. Click a number and press Enter for precise input. The closed lock preserves each face’s current proportions. Open it to edit one axis independently.
+
+In **Modifiers → Mirror**, choose X, Y or Z and click **Apply** to reflect selected brushes around the active transform pivot. Undo restores the selection’s geometry and materials in one step.
+
+Valve 220 maps carry material names and UV projections. The target game's material collection supplies the corresponding textures in the external editor and engine.
+
+### Shared editing and the AZERTY preset
+
+With **Select** active and the selection empty, drag to build a box. Drag a selected brush to move it, or hold Ctrl before dragging to make a copy. Hold Shift before grabbing a selected surface to resize along its normal. Add Ctrl to extrude a separate piece or split inwards. Press Shift after starting a move to lock its dominant axis. Escape cancels the gesture.
+
+Choose **Edit → Preferences → TrenchBroom AZERTY** and save to apply the preset. V/E/F select vertex, edge and face handles. R/T/G activate rotate, scale and shear. Ctrl+U frames the selection, and Ctrl+Space expands the focused view. Clip (C) accepts points from either view. Ctrl+Enter cycles its three results, Enter applies the cut, and Escape removes the last point.
+
+For a sweep (Y), Shift-click a source face and drag the destination handle. Choose Straight, Arc or S-bend, set segments and iterations, then press Enter. Control Point (P) creates and edits quadratic patches. Adding the first patch switches project export to **Quake3 (Valve)** with patchDef2 control points. Ordinary brush projects export as **Valve 220**.
+
+In the Face inspector, Alt-click projects the source UVs, Alt+Shift-click rotates them to the target face, and Ctrl+Alt-click changes only its material. Ctrl+3 opens the inspector with the preset. Double-click with Shift+Alt to select a connected coplanar surface.
 
 ## Build and verify
 

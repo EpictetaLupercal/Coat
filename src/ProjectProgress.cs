@@ -43,7 +43,7 @@ public partial class MainWindow
         var previous = Progress;
         if (previous == next) return;
         Document.Progression = next;
-        if (persist && !string.IsNullOrEmpty(file))
+        if (persist && !string.IsNullOrEmpty(file) && !IsMapPath(file))
         {
             try
             {
@@ -78,13 +78,19 @@ public partial class MainWindow
 
     internal void SaveProjectTo(string path)
     {
+        path = Path.GetFullPath(path);
+        bool map = IsMapPath(path);
+        if (map && string.Equals(incompleteMap, path, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException(L.T("Des brushes ont été ignorés à l’ouverture. Choisissez un autre fichier avec Enregistrer sous."));
+        if (!map && !Path.GetExtension(path).Equals(".coat", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException(L.T("Choisissez un fichier .coat ou .map."));
         SaveView();
         var previous = Progress;
         var stored = Document.Progression;
         Document.Progression = previous with { FirstSave = true };
         try
         {
-            string contents = Document.Serialize();
+            string contents = map ? CheckedMapText() : Document.Serialize();
             WriteAtomic(path, contents);
             file = Path.GetFullPath(path);
             saved = PlanSnapshot.Capture(Document);
@@ -95,17 +101,28 @@ public partial class MainWindow
             Document.Progression = stored;
             throw;
         }
+        UpdateTitle();
         rts?.ShowReward(previous, Progress, milestone: false);
         RememberRecent(path);
         UpdateInspector();
         Notify(L.T("Plan enregistré : ") + Path.GetFileName(path));
     }
 
+    private string CheckedMapText()
+    {
+        var result = MapExporter.Export(Document, allowEmpty: Document.Vertices.Count == 0 && Document.Annotations.Count == 0);
+        var check = MapImporter.Read(result.Text);
+        if (check.InvalidBrushes != 0 || check.Plan.Brushes.Count != result.BrushCount ||
+            check.Plan.Patches.Count != Document.Patches.Count || System.Text.Encoding.UTF8.GetByteCount(result.Text) > 70 * 1024 * 1024)
+            throw new InvalidDataException(L.T("La carte générée ne peut pas être relue intégralement."));
+        return result.Text;
+    }
+
     internal void WriteProjectMap(string path, MapExportResult result)
     {
         WriteAtomic(path, result.Text);
         Notify(L.F($"Carte .map exportée : {result.BrushCount} brushes de murs et de sols."));
-        if (result.BrushCount == 0) return;
+        if (result.BrushCount == 0 && Document.Patches.Count == 0) return;
         var previous = Progress;
         if (previous.FirstMap == null)
             ApplyProgress(previous with { FirstMap = result.GeometryFingerprint }, persist: true, milestone: true);

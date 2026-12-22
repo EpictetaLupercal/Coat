@@ -22,6 +22,7 @@ public partial class MainWindow
         if (levels.Any(l => l < Document.ActiveLevel)) Canvas.ShowLowerLevels = true;
         if (levels.Any(l => l > Document.ActiveLevel)) Canvas.ShowUpperLevels = true;
         upperLevelsMenu.IsChecked = Canvas.ShowUpperLevels; lowerLevelsMenu.IsChecked = Canvas.ShowLowerLevels;
+        Canvas.SelectedBrushes.UnionWith(group.BrushIds);
         Canvas.SelectedVertices.UnionWith(group.VertexIds); Canvas.SelectedEdges.UnionWith(group.EdgeIds);
         Canvas.ExpandGroups(); UpdateInspector(); Canvas.InvalidateVisual();
     }
@@ -39,7 +40,7 @@ public partial class MainWindow
     private void ShowOrganization()
     {
         var dialog = new Window { Owner = this, Title = L.T("Organisation"), Width = 470, Height = 600, Background = MenuBack, Foreground = MenuInk, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        if(IsBordeaux) dialog.Resources = Resources;
+        if (ActiveTheme.DarkDialogs) dialog.Resources = Resources;
         var root = new DockPanel { Margin = new Thickness(16) }; dialog.Content = root;
         var done = new Button { Content = "OK", IsDefault = true, IsCancel = true, HorizontalAlignment = HorizontalAlignment.Right, MinWidth = 80, Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 12, 0, 0) };
         done.Click += (_, _) => dialog.Close(); DockPanel.SetDock(done, Dock.Bottom); root.Children.Add(done);

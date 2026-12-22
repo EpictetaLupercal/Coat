@@ -87,7 +87,7 @@ internal sealed class PaletteView : UniformGrid
                 var menu = new ContextMenu { Background = Brushes.White, Foreground = Brushes.Black };
                 var delete = new MenuItem { Header = L.T("Supprimer"), Background = Brushes.White, Foreground = Brushes.Black };
                 delete.Click += (_, _) => { try { palette.Delete(index); } catch (Exception ex) { report(L.T("Palette non enregistrée : ") + ex.Message); } };
-                if(owner?.IsBordeaux == true) { menu.Resources=owner.Resources; menu.BorderBrush=Brushes.LightGray; }
+                if (owner != null) { menu.Resources = owner.Resources; menu.BorderBrush = owner.ThemeBrush("MenuPopupBorder"); }
                 menu.Items.Add(delete); swatch.ContextMenu = menu;
             }
             hints?.Bind(swatch); Children.Add(swatch);

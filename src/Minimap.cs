@@ -23,8 +23,18 @@ public partial class EditorCanvas
             var from = new Point(a.X, -a.Y); var to = new Point(b.X, -b.Y);
             bounds.Union(from); bounds.Union(to);
             return (from, to);
-        }).ToArray();
-        return (bounds, segments);
+        }).ToList();
+        foreach(var b in Plan.Brushes)
+        {
+            var outline=MapExporter.Hull(b.Corners.Select(p=>p.XY));
+            for(int i=0;i<outline.Count;i++)
+            {
+                var a=outline[i];var end=outline[(i+1)%outline.Count];
+                var p=new Point(a.X,-a.Y);var q=new Point(end.X,-end.Y);
+                bounds.Union(p);segments.Add((p,q));
+            }
+        }
+        return (bounds, segments.ToArray());
     }
 }
 

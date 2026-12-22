@@ -1,4 +1,4 @@
-﻿// Coat — Epicteta Lupercal
+// Coat — Epicteta Lupercal
 namespace Coat;
 public static partial class MapExporter
 {
@@ -26,7 +26,7 @@ public static partial class MapExporter
             if (V2.Cross(p[(i + 1) % p.Count] - p[i], p[(i + 2) % p.Count] - p[(i + 1) % p.Count]) <= 0) return false;
         return true;
     }
-    private static List<V2> Hull(IEnumerable<V2> source)
+    internal static List<V2> Hull(IEnumerable<V2> source)
     {
         var points = source.Distinct().OrderBy(p => p.X).ThenBy(p => p.Y).ToList();
         var lower = new List<V2>(); var upper = new List<V2>();
@@ -64,6 +64,7 @@ public static partial class MapExporter
                     var hull = Hull(a.Concat(b)); double area = Area(a) + Area(b);
                     // Equality of area is essential: a convex hull alone would fill concavities or holes.
                     if (!Convex(hull) || Math.Abs(Area(hull) - area) > Math.Max(1e-7, area * 1e-11)) continue;
+                    pieces[i].SourceFaces.UnionWith(pieces[j].SourceFaces);
                     pieces[i] = pieces[i] with { Outline = hull }; pieces.RemoveAt(j); changed = true; break;
                 }
             }

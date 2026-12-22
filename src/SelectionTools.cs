@@ -72,7 +72,7 @@ public partial class EditorCanvas
     private double scaleFactorX = 1, scaleFactorY = 1;
     internal List<(int X, int Y, Point Position)> ScaleHandles()
     {
-        var points = SelectionPoints().Select(id => Screen(VertexAt(id).P)).ToList();
+        var points = SelectionPoints().Select(id => Screen(VertexAt(id).P)).Concat(SelectedSolids.SelectMany(b=>b.Corners.Select(p=>Screen(p.XY)))).ToList();
         var result = new List<(int, int, Point)>(); if (points.Count < 2) return result;
         double l = points.Min(p => p.X), r = points.Max(p => p.X), t = points.Min(p => p.Y), b = points.Max(p => p.Y);
         // Keep handles separated and hittable even for a tiny selection or a single straight line.
@@ -92,7 +92,7 @@ public partial class EditorCanvas
     {
         var handle = HitScaleHandle(); if (handle == null) return false;
         before = PlanSnapshot.Capture(Plan); BeginTransformDrag(); scaleHandle = (handle.Value.X, handle.Value.Y);
-        var points = original.Values; double minX = points.Min(p => p.X), maxX = points.Max(p => p.X), minY = points.Min(p => p.Y), maxY = points.Max(p => p.Y);
+        var points = original.Values.Concat(originalBrushes.Values.SelectMany(b=>b.Corners.Select(p=>p.XY))).ToList(); double minX = points.Min(p => p.X), maxX = points.Max(p => p.X), minY = points.Min(p => p.Y), maxY = points.Max(p => p.Y);
         transformPivot = new(handle.Value.X < 0 ? maxX : handle.Value.X > 0 ? minX : (minX + maxX) / 2, handle.Value.Y < 0 ? maxY : handle.Value.Y > 0 ? minY : (minY + maxY) / 2);
         scaleReference = new(handle.Value.X * Math.Max(maxX - minX, 44 / Zoom), handle.Value.Y * Math.Max(maxY - minY, 44 / Zoom)); scaleFactorX = scaleFactorY = 1;
         CaptureMouse(); InvalidateVisual(); return true;
@@ -103,6 +103,7 @@ public partial class EditorCanvas
         double x = handle.X == 0 ? 1 : 1 + delta.X / scaleReference.X, y = handle.Y == 0 ? 1 : 1 + delta.Y / scaleReference.Y;
         if (uniform && handle.X != 0 && handle.Y != 0) x = y = Math.Abs(x - 1) >= Math.Abs(y - 1) ? x : y;
         scaleFactorX = Math.Clamp(x, .01, 1000); scaleFactorY = Math.Clamp(y, .01, 1000);
+        DragBrushes(p=>SelectionTransform.Scale(p,transformPivot,scaleFactorX,scaleFactorY));
         var next = original.ToDictionary(p => p.Key, p => SelectionTransform.Scale(p.Value, transformPivot, scaleFactorX, scaleFactorY));
         if (next.Values.All(SelectionTransform.Valid)) foreach (var pair in next) VertexAt(pair.Key).P = pair.Value;
     }

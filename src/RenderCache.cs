@@ -1,4 +1,4 @@
-﻿// Coat — Epicteta Lupercal
+// Coat — Epicteta Lupercal
 using System.Windows;
 using System.Windows.Media;
 
@@ -43,12 +43,14 @@ public partial class EditorCanvas
     private Dictionary<int, Face[]> facesByLevel = new();
     private Dictionary<string, List<string>> faceHoles = new();
     private Dictionary<string, (Geometry Geometry, Rect Bounds)> faceGeometry = new();
+    internal int ProjectSceneRevision { get; private set; }
     internal int RenderCacheBuilds { get; private set; }
     private Vertex VertexAt(int id) => renderVertices[id];
     private HashSet<int> CachedFaceEdges(Face face) => faceEdges[face.Key];
     private void RebuildRenderCache()
     {
         RenderCacheBuilds++;
+        ProjectSceneRevision++;
         renderVertices = Plan.Vertices.ToDictionary(v => v.Id);
         renderEdges = Plan.Edges.ToDictionary(e => e.Id);
         renderFaces = faces.ToDictionary(f => f.Key);

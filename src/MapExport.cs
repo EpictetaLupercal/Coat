@@ -12,6 +12,7 @@ namespace Coat;
 
 public partial class Plan
 {
+    public Dictionary<string, double> VolumeHeights { get; set; } = new();
     public Dictionary<int, double> LevelHeights { get; set; } = new();
     public string WallColor { get; set; } = "#FFFFFF";
     public double LevelZ(int level) => LevelHeights.GetValueOrDefault(level, level * 192.0);
@@ -22,6 +23,8 @@ public partial class Plan
     }
     internal void ValidateMapSettings()
     {
+        if (VolumeHeights == null || VolumeHeights.Values.Any(h => !double.IsFinite(h) || h <= 0 || h > 1e8))
+            throw new InvalidDataException(L.T("Hauteur de volume invalide."));
         if (LevelHeights == null || LevelHeights.Any(p => !Levels.Contains(p.Key) || !double.IsFinite(p.Value) || Math.Abs(p.Value) > 1e8) ||
             WallColor == null || !ColorMath.TryHex(WallColor, out _))
             throw new InvalidDataException(L.T("Hauteurs Z ou couleur des murs invalides."));
@@ -29,7 +32,10 @@ public partial class Plan
 }
 
 public enum MapSurface { Empty, Wall, Floor }
-public record MapBrush(int Level, double Bottom, double Top, List<V2> Outline, MapSurface Surface = MapSurface.Wall, string Color = "#FFFFFF");
+public record MapBrush(int Level, double Bottom, double Top, List<V2> Outline, MapSurface Surface = MapSurface.Wall, string Color = "#FFFFFF")
+{
+    internal HashSet<string> SourceFaces { get; init; } = new();
+}
 public sealed record MapExportResult(string Text, int BrushCount)
 {
     internal string GeometryFingerprint { get; init; } = "";
@@ -37,13 +43,15 @@ public sealed record MapExportResult(string Text, int BrushCount)
 public static partial class MapExporter
 {
     public const double FloorThickness = 16;
-    private readonly record struct Material(MapSurface Surface, string? Color);
+    private readonly record struct Material(MapSurface Surface, string? Color, double? Height = null);
     private record Region(Face Face, List<V2> Points, Material Material);
     private record Crossing(double X, int Region, V2 A, V2 B)
     {
         public double At(double y) => A.X + (B.X - A.X) * ((y - A.Y) / (B.Y - A.Y));
     }
-    public static List<MapBrush> Build(Plan plan)
+    public static List<MapBrush> Build(Plan plan) => Build(plan, null);
+
+    internal static List<MapBrush> Build(Plan plan, IReadOnlySet<string>? facesToInclude, bool allowEmpty = false)
     {
         plan.ValidateMapSettings();
         var vertices = plan.Vertices.ToDictionary(v => v.Id, v => v.P);
@@ -56,13 +64,15 @@ public static partial class MapExporter
             {
                 // Color is part of material identity, not just a wall/floor classifier.
                 // Canonical RGB also keeps differently cased legacy hex values compatible.
-                var color = plan.Fills.TryGetValue(f.Key, out var fill) ? ColorMath.Hex(ParseColor(fill)) : null;
+                var color = (facesToInclude == null || facesToInclude.Contains(f.Key)) &&
+                    plan.Fills.TryGetValue(f.Key, out var fill) ? ColorMath.Hex(ParseColor(fill)) : null;
                 return new Region(f, f.Vertices.Select(id => vertices[id]).ToList(),
-                    new(color == null ? MapSurface.Empty : color == wallColor ? MapSurface.Wall : MapSurface.Floor, color));
+                    new(color == null ? MapSurface.Empty : color == wallColor || plan.VolumeHeights.ContainsKey(f.Key) ? MapSurface.Wall : MapSurface.Floor, color,
+                        plan.VolumeHeights.TryGetValue(f.Key, out var height) ? height : null));
             }).ToList();
             if (!regions.Any(r => r.Material.Surface != MapSurface.Empty)) continue;
             double bottom = plan.LevelZ(level), top = plan.WallTop(level);
-            if (regions.Any(r => r.Material.Surface == MapSurface.Wall) && (!double.IsFinite(top) || top <= bottom + 1e-6))
+            if (regions.Any(r => r.Material.Surface == MapSurface.Wall && r.Material.Height == null) && (!double.IsFinite(top) || top <= bottom + 1e-6))
                 throw new InvalidDataException(L.F($"Niveau {level} : le haut du mur ({top:0.###}) doit être supérieur à sa base ({bottom:0.###}). Corrigez les hauteurs Z des niveaux."));
             // Convex source contours with no enclosed face bypass the slab decomposition.
             // Their vertices already include all editor transforms, including ellipse scaling.
@@ -73,7 +83,8 @@ public static partial class MapExporter
                 if (!Convex(outline)) continue;
                 direct.Add(region.Face.Key);
                 var material = region.Material;
-                brushes.Add(material.Surface == MapSurface.Wall ? new(level, bottom, top, outline, material.Surface, material.Color!) : new(level, bottom - FloorThickness, bottom, outline, material.Surface, material.Color!));
+                brushes.Add(material.Surface == MapSurface.Wall ? new(level, bottom, material.Height is double height ? bottom + height : top, outline, material.Surface, material.Color!) : new(level, bottom - FloorThickness, bottom, outline, material.Surface, material.Color!));
+                brushes[^1].SourceFaces.Add(region.Face.Key);
             }
             if (regions.All(r => r.Material.Surface == MapSurface.Empty || direct.Contains(r.Face.Key))) continue;
             // Horizontal slabs yield rectangles for orthogonal contours and convex trapezoids for diagonals.
@@ -96,6 +107,7 @@ public static partial class MapExporter
                     }
                 }
                 crossings.Sort((a, b) => a.X.CompareTo(b.X));
+                var owners = new HashSet<string>();
                 var inside = new HashSet<int>(); Crossing? start = null; var current = default(Material);
                 var nextRectangles = new Dictionary<(double, double, Material), MapBrush>();
                 for (int i = 0; i < crossings.Count;)
@@ -113,7 +125,7 @@ public static partial class MapExporter
                         var outline = Clean(new() { new(start.At(y0), y0), new(boundary.At(y0), y0), new(boundary.At(y1), y1), new(start.At(y1), y1) });
                         if (outline.Count >= 3 && Area(outline) > 1e-8)
                         {
-                            var brush = current.Surface == MapSurface.Wall ? new MapBrush(level, bottom, top, outline, current.Surface, current.Color!) :
+                            var brush = current.Surface == MapSurface.Wall ? new MapBrush(level, bottom, current.Height is double height ? bottom + height : top, outline, current.Surface, current.Color!) :
                                 new MapBrush(level, bottom - FloorThickness, bottom, outline, current.Surface, current.Color!);
                             bool rectangle = outline.Count == 4 && outline[0].X == outline[3].X && outline[1].X == outline[2].X;
                             if (rectangle)
@@ -125,28 +137,50 @@ public static partial class MapExporter
                                 nextRectangles[key] = brush;
                             }
                             else brushes.Add(brush);
+                            brush.SourceFaces.UnionWith(owners);
                         }
+                        owners.Clear();
                         start = null;
                     }
                     if (next.Surface != MapSurface.Empty && start == null) start = boundary;
+                    if (next.Surface != MapSurface.Empty) owners.Add(regions[owner].Face.Key);
                     current = next;
                     i = j;
                 }
                 previousRectangles = nextRectangles;
             }
         }
-        if (brushes.Count == 0) throw new InvalidDataException(L.T("Aucun volume à exporter. Remplissez une zone fermée : couleur des murs pour un mur, autre couleur pour un sol. Les zones sans remplissage ne créent aucun objet."));
+        if (!allowEmpty && facesToInclude == null && brushes.Count == 0 && plan.Brushes.Count == 0 && plan.Patches.Count == 0) throw new InvalidDataException(L.T("Aucun volume à exporter. Remplissez une zone fermée : couleur des murs pour un mur, autre couleur pour un sol. Les zones sans remplissage ne créent aucun objet."));
         return MergeConvex(brushes);
     }
     private static System.Windows.Media.Color ParseColor(string value)
     { ColorMath.TryHex(value, out var color); return color; }
-    public static MapExportResult Export(Plan plan)
+    public static MapExportResult Export(Plan plan) => Export(plan, allowEmpty: false);
+
+    internal static MapExportResult Export(Plan plan, bool allowEmpty)
     {
-        var brushes = Build(plan);
-        var text = new StringBuilder("// Game: Quake\n// Format: Valve\n// Coat — Epicteta Lupercal\n{\n\"classname\" \"worldspawn\"\n\"mapversion\" \"220\"\n");
+        var brushes = Build(plan, null, allowEmpty);
+        bool quake3=plan.Quake3Format || plan.Patches.Count>0;
+        var text = new StringBuilder((quake3?"// Game: Quake 3\n// Format: Quake3 (Valve)":"// Game: Quake\n// Format: Valve") + "\n// Coat — Epicteta Lupercal\n");
+        var entities = plan.ImportedMapEntities ?? [];
+        var world = entities.FirstOrDefault(e => e.Properties.Any(p =>
+            p.Key.Equals("classname", StringComparison.OrdinalIgnoreCase) && p.Value == "worldspawn"));
+        string Quote(string value) => "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        string MaterialName(string name) => name.Contains(' ') ? Quote(name) : name;
+        void WriteProperties(MapEntity? entity, bool isWorld)
+        {
+            text.AppendLine("{");
+            if (isWorld) text.AppendLine("\"classname\" \"worldspawn\"").AppendLine("\"mapversion\" \"220\"");
+            if (entity == null) return;
+            foreach (var (key, value) in entity.Properties)
+                if (!isWorld || (!key.Equals("classname", StringComparison.OrdinalIgnoreCase) &&
+                    !key.Equals("mapversion", StringComparison.OrdinalIgnoreCase)))
+                    text.Append(Quote(key)).Append(' ').AppendLine(Quote(value));
+        }
+        WriteProperties(world, true);
         string F(double n) => (Math.Abs(n) < 5e-10 ? 0 : n).ToString("0.#########", CultureInfo.InvariantCulture);
         string P(V2 p, double z) => $"( {F(p.X)} {F(p.Y)} {F(z)} )";
-        void Plane(string a, string b, string c, string u, string v) => text.AppendLine($"{a} {b} {c} __TB_empty [ {u} 0 ] [ {v} 0 ] 0 1 1");
+        void Plane(string a, string b, string c, string u, string v) => text.AppendLine($"{a} {b} {c} __TB_empty [ {u} 0 ] [ {v} 0 ] 0 1 1"+(quake3?" 0 0 0":""));
         foreach (var brush in brushes)
         {
             var p = brush.Outline; double z = brush.Bottom, top = brush.Top;
@@ -161,11 +195,60 @@ public static partial class MapExporter
             }
             text.AppendLine("}");
         }
+        string Point3(B3 p) => $"( {F(p.X)} {F(p.Y)} {F(p.Z)} )";
+        string Axis(B3 p, double offset) => $"[ {F(p.X)} {F(p.Y)} {F(p.Z)} {F(offset)} ]";
+        void WriteBrush(SolidBrush solid)
+        {
+            text.AppendLine("{");
+            foreach (var side in solid.Sides)
+            {
+                var p = side.Points; var uv = side.UV;
+                text.AppendLine($"{Point3(p[2])} {Point3(p[1])} {Point3(p[0])} {MaterialName(uv.Material)} {Axis(uv.U,uv.OffsetU)} {Axis(uv.V,uv.OffsetV)} {F(uv.Rotation)} {F(uv.ScaleU)} {F(uv.ScaleV)}"+(quake3?$" {side.ContentFlags} {side.SurfaceFlags} {side.SurfaceValue}":""));
+            }
+            text.AppendLine("}");
+        }
+        void WritePatch(QuakePatch patch)
+        {
+            text.AppendLine("{").AppendLine("patchDef2").AppendLine("{").AppendLine(MaterialName(patch.Material))
+                .AppendLine($"( {patch.Rows} {patch.Columns} 0 0 0 )").AppendLine("(");
+            for(int r=0;r<patch.Rows;r++)
+            {
+                text.Append("( ");
+                for(int c=0;c<patch.Columns;c++)
+                {
+                    var pt=patch.At(r,c); var p=pt.Position;
+                    text.Append($"( {F(p.X)} {F(p.Y)} {F(p.Z)} {F(pt.UV.X)} {F(pt.UV.Y)} ) ");
+                }
+                text.AppendLine(")");
+            }
+            text.AppendLine(")").AppendLine("}").AppendLine("}");
+        }
+        var otherEntities = entities.Where(e => !ReferenceEquals(e, world)).ToList();
+        var ownedBrushes = otherEntities.SelectMany(e => e.Brushes).ToHashSet();
+        var ownedPatches = otherEntities.SelectMany(e => e.Patches).ToHashSet();
+        foreach (var brush in plan.Brushes.Where(b => !ownedBrushes.Contains(b.Id))) WriteBrush(brush);
+        foreach (var patch in plan.Patches.Where(p => !ownedPatches.Contains(p.Id))) WritePatch(patch);
         text.AppendLine("}");
+        if (otherEntities.Count > 0)
+        {
+            var solids = plan.Brushes.ToDictionary(b => b.Id);
+            var patches = plan.Patches.ToDictionary(p => p.Id);
+            foreach (var entity in otherEntities)
+            {
+                var entitySolids = entity.Brushes.Where(solids.ContainsKey).Select(id => solids[id]).ToList();
+                var entityPatches = entity.Patches.Where(patches.ContainsKey).Select(id => patches[id]).ToList();
+                // Skip an entity whose last brush or patch was removed in Coat.
+                if (entity.Brushes.Count + entity.Patches.Count > 0 && entitySolids.Count + entityPatches.Count == 0) continue;
+                WriteProperties(entity, false);
+                foreach (var brush in entitySolids) WriteBrush(brush);
+                foreach (var patch in entityPatches) WritePatch(patch);
+                text.AppendLine("}");
+            }
+        }
         // Sort brushes and their footprint points so order, material comments and file names do not affect the comparison.
         var footprints = brushes.Select(b => string.Join("|", F(b.Bottom), F(b.Top),
-            string.Join(";", b.Outline.Select(p => F(p.X) + "," + F(p.Y)).Order(StringComparer.Ordinal)))).Order(StringComparer.Ordinal);
-        return new(text.ToString(), brushes.Count)
+            string.Join(";", b.Outline.Select(p => F(p.X) + "," + F(p.Y)).Order(StringComparer.Ordinal)))).Concat(plan.Brushes.Select(b => string.Join(";", b.Corners.Select(Point3).Order(StringComparer.Ordinal)))).Concat(plan.Patches.Select(q=>q.Rows+"x"+q.Columns+":"+string.Join(";",q.Points.Select(pt=>Point3(pt.Position))))).Order(StringComparer.Ordinal);
+        return new(text.ToString(), brushes.Count + plan.Brushes.Count)
         {
             GeometryFingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", footprints))))
         };

@@ -1,10 +1,10 @@
-[**Download Coat for Windows x64 · published build 1.1.0**](https://raw.githubusercontent.com/EpictetaLupercal/Coat/main/Coat-1.1.0-Windows-x64.zip)
+[**Windows x64 releases**](https://github.com/EpictetaLupercal/Coat/releases) · Local package: `dist/Coat-2.0.0-Windows-x64.zip`
 
-# Coat
+# Coat 2.0.0
 
 <img src="docs/images/coat-logo.png" width="128" alt="Coat logo">
 
-Coat is a 2D level design editor by Epicteta Lupercal. Sketch a floor plan on a snapping grid, organize rooms across levels, and annotate routes with dimensions, text and tokens. Export the plan as a PNG or SVG, or turn filled shapes into editable floor and wall brushes in a Valve 220 `.map` file.
+Coat is a 2D and 3D level editor by Epicteta Lupercal. Sketch a plan, build and texture convex brushes, and edit the same level from both views. Open and save Quake maps in Valve 220 format or keep a complete editable project in a `.coat` file.
 
 ![Coat showing a level plan, the drawing toolbar and the level inspector](docs/images/coat-interface.png)
 
@@ -12,11 +12,11 @@ Extract the Windows ZIP, keep its files together and run **Coat.exe**. The appli
 
 ## Release highlights
 
-**1.5 → 1.6** · The foldable minimap moves the camera by click or drag, and pings can be pinned as persistent markers. The viewport HUD adds contextual commands and project-specific XP with export and playtest quests.
+Use **File → Save As** to choose a Coat project or a Valve 220 map. **Ctrl+S** updates the active file. Use **.coat** for editable 2D plans, groups, annotations, parametric arches, embedded images and project progress. A **.map** stores brush geometry, material references, UVs and supported entities and patches. **Export to .map** writes a separate copy and keeps the current project active.
 
-**1.2 → 1.3** · The compact toolbar uses icons for drawing, dimensioning, erasing and other tools. Hover over a command for its name and hold **Shift** for details. Resize the inspector by dragging its left edge. With a selection, S, R and T activate Scale, Rotate and Move. Choose **Bordeaux** in **Edit → Preferences → Appearance** for burgundy panels, ivory lettering and brass borders. Since **1.3.2**, the Plugins menu can discover, show and run Lua extensions. [Lua plugin guide](docs/LUA-PLUGINS.md)
+## 3D keyboard controls
 
-**1.1 → 1.2** · Nested contours support holes, and convex shapes keep a single brush when exported. Different fill colors preserve separate geometry, including pillars inside a floor. Dimension lines, independent arrowheads, symbol tokens, a live color picker, and individual selection inside groups make plans easier to draw and edit. Text and tokens can move with geometry in a marquee selection.
+Choose **Preferences → Keyboard Shortcuts → Keyboard layout**. Automatic follows Windows. Use ZQSD on AZERTY or WASD on QWERTY. Hold Shift to move 50% faster, up to 4×. Ctrl+G groups the selection and Ctrl+Shift+G ungroups it in either view. Choose Custom to restore your own movement keys.
 
 [English user guide](docs/README-English.md) · [Guide français](docs/Guide-Francais.md) · [Full release notes](docs/CHANGELOG-English.md)
 

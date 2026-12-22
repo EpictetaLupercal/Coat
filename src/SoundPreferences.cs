@@ -21,18 +21,11 @@ public partial class MainWindow
 
     private void ShowSoundPreferences() => CreateSoundPreferencesWindow().ShowDialog();
 
-    internal Window CreateSoundPreferencesWindow(string? settingsPath = null)
+    internal Window CreateSoundPreferencesWindow(string? settingsPath = null) => PreferencesDialog(settingsPath, "Sons de l’éditeur");
+
+    private StackPanel AudioControls(Window dialog, EditorAudioSettings draft)
     {
-        var draft = Shortcuts.Audio.Copy();
-        var dialog = new Window
-        {
-            Owner = this, Title = L.T("Sons de l’éditeur"), Width = 520, SizeToContent = SizeToContent.Height,
-            ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Background = MenuBack, Foreground = MenuInk
-        };
-        if (IsBordeaux) dialog.Resources = Resources;
-        var panel = new StackPanel { Margin = new Thickness(20) };
-        dialog.Content = panel;
+        var panel = new StackPanel();
         var volumeLabel = new TextBlock { FontWeight = FontWeights.SemiBold };
         panel.Children.Add(volumeLabel);
         var volume = new Slider { Minimum = 0, Maximum = 100, SmallChange = 1, LargeChange = 10, Value = Math.Clamp(draft.Volume, 0, 100) };
@@ -47,7 +40,7 @@ public partial class MainWindow
         RefreshVolume();
 
         EditorSounds.SoundClip? preview = null;
-        dialog.Closed += (_, _) => preview?.Dispose();
+        panel.Unloaded += (_, _) => { preview?.Dispose(); preview = null; };
         foreach (var (cue, label, defaultFile) in EditorSoundLibrary.Cues)
         {
             var choice = draft.For(cue);
@@ -87,26 +80,7 @@ public partial class MainWindow
             AutomationProperties.SetName(restore, L.T("Son intégré") + " · " + L.T(label));
         }
 
-        var message = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
-        panel.Children.Add(message);
-        var footer = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
-        panel.Children.Add(footer);
-        ButtonIn(footer, "Annuler", dialog.Close).IsCancel = true;
-        ButtonIn(footer, "Enregistrer", () =>
-        {
-            var previous = Shortcuts.Audio;
-            Shortcuts.Audio = draft;
-            try { Shortcuts.Save(settingsPath ?? PreferencesPath); }
-            catch (Exception ex)
-            {
-                Shortcuts.Audio = previous;
-                message.Text = L.T("Enregistrement impossible : ") + ex.Message;
-                return;
-            }
-            if (!TestMode) editorSounds.Configure(draft);
-            dialog.Close();
-        }).IsDefault = true;
-        return dialog;
+        return panel;
 
         static Button ButtonIn(Panel parent, string label, Action action)
         {

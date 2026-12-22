@@ -1,5 +1,31 @@
 # Coat
 
+## Ouvrir une carte .map
+
+Dans **Fichier → Ouvrir**, choisis une carte Quake classique ou Valve 220, y compris les cartes Quake III Valve et les surfaces quadratiques `patchDef2`. Coat transforme les brushes en volumes éditables et conserve leurs noms de matériaux et leurs UV. L’aperçu utilise la bibliothèque de textures de Coat. Les entités ponctuelles et leurs propriétés sont conservées pour le réexport. Dans **Fichier → Enregistrer sous**, choisis un projet Coat ou une carte Valve 220. **Ctrl+S** met à jour le fichier actif. Utilise **.coat** pour conserver le plan 2D éditable, les groupes, annotations, arches paramétriques, images intégrées et la progression. Une carte **.map** conserve les brushes, les références de matériaux, les UV, les entités et les patches pris en charge. **Exporter en .map** crée une copie et garde le projet actif.
+
+## Clavier en 3D
+
+Dans **Préférences → Raccourcis clavier → Disposition du clavier**, le mode automatique suit Windows. Utilise ZQSD en AZERTY ou WASD en QWERTY. Maintiens Maj pour accélérer de 50 % jusqu’à 4×. Ctrl+G groupe la sélection et Ctrl+Maj+G la dissocie dans les deux vues. Choisis Personnalisée pour retrouver tes touches de déplacement.
+
+## Synchronisation Unreal (aperçu)
+
+1. Fermez Unreal Editor et copiez le plugin séparé Coat Bridge 0.2.0 dans le dossier Plugins du projet. Utilisez la version correspondant à votre moteur. Commencez dans un niveau de test sans World Partition, hors mode de jeu ou de simulation.
+2. Ouvrez le plan et activez **Options → Unreal Engine → Synchronisation Unreal**. Enregistrez le fichier .coat pour conserver son identifiant de scène. « Enregistrer sous » conserve cette liaison.
+3. Dans Unreal Editor, cliquez sur **Tools → Connect to Coat**. La première connexion envoie tous les pavés compatibles. Survolez l’indicateur UE dans Coat pour consulter le bilan. Les transformations validées, l’annulation, le rétablissement et la suppression se répercutent dans Unreal. Enregistrez séparément le niveau Unreal.
+
+Une unité Coat vaut un centimètre, avec X vers l’avant, Y inversé et Z vers le haut. Les pavés droits et les parties rectangulaires des zones remplies de tous les niveaux sont pris en charge. Les autres formes et les patches sont ignorés. Si un pavé prend une forme incompatible, son équivalent disparaît dans Unreal. Les liaisons Blueprint et les maillages personnalisés viendront ultérieurement.
+
+Pour les textures, le projet Unreal doit contenir le parent `/Game/TrenchBridgePython/M_Texture` avec un paramètre `Texture`. Le bridge réutilise les instances compatibles de TrenchBridgePython. Il enregistre les nouvelles instances dans `/Game/TrenchBridgePython/Materials` et les images dans `/Game/TrenchBridgePython/Textures`. Les faces utilisant la même image partagent une seule instance, même avec des UV différents. Les ressources restent disponibles après suppression du pavé. Sans le parent ou avec un ancien plugin, seule la géométrie est synchronisée. Survolez le statut UE pour les détails. Limite de 32 Mio par image et 8192 pixels par côté.
+
+La connexion locale sur 127.0.0.1, port 39751, accepte un seul éditeur à la fois. Activez-la uniquement avec un logiciel local de confiance. Reconnectez-vous depuis Tools après un changement de niveau Unreal. **Renvoyer la scène à Unreal** réapplique les transformations de Coat. Désactiver la synchronisation ou changer de projet Coat coupe la connexion et laisse les Actors en place. Seules les suppressions de la session active sont suivies. Les modifications faites dans Unreal ne remontent pas dans Coat.
+
+## Préférences de l’éditeur
+
+Ouvrez **Édition → Préférences de l’éditeur**. La recherche couvre les réglages, les commandes et les touches attribuées. Dans **Caméra 3D**, réglez la vitesse de vol en unités par seconde, la rotation au clic droit, l’orbite avec Alt + clic droit, le panoramique au clic milieu, le zoom et le champ de vision horizontal. Une sensibilité de **1** correspond au comportement initial. Le curseur de vitesse de la barre 3D mémorise sa valeur automatiquement.
+
+**Options graphiques** regroupe le plein écran, les textures, la grille des surfaces, le repère XYZ et les effets. **Plan 2D** possède ses propres réglages de zoom. **Apparence** permet de choisir la disposition au démarrage. Exportez le profil pour le transférer sur un autre ordinateur. Après un import, cliquez sur **Enregistrer** pour l’appliquer. Les fichiers WAV personnalisés doivent être accessibles sur la machine de destination.
+
 ## Minicarte et progression
 
 Cliquez sur la minicarte pour centrer la caméra ou glissez son cadre pour déplacer la vue sans changer le zoom. Le losange au sommet permet de replier et de rouvrir la carte.
@@ -14,7 +40,9 @@ Dans **Plugins → Ouvrir le dossier des plugins…**, ajoutez un fichier `.lua`
 
 ## 1.3 — Apparence
 
-Dans Édition → Préférences → Apparence, choisissez le thème classique ou Bordeaux. Survolez une commande puis maintenez Maj pour afficher sa description.
+Dans Édition → Préférences → Apparence, choisissez le thème Classique, Bordeaux, Clair ou Synthwave. Survolez une commande puis maintenez Maj pour afficher sa description.
+
+Pour créer un thème, dupliquez `classic.json` ou `bordeaux.json` dans le dossier `Thèmes` à côté de `Coat.exe`. Choisissez un nom de fichier distinct, modifiez `name` et les couleurs, puis redémarrez Coat. Le thème apparaît dans **Édition → Préférences de l’éditeur → Apparence**.
 
 
 ## 1.2 — Export .map selon la couleur
@@ -343,3 +371,41 @@ Les projets enregistrent la vue, le zoom, la grille, les longueurs et la visibil
 ## 1.0.7
 
 Texte → Jeton place un marqueur circulaire dont la couleur, la taille et la position sont modifiables. L’accrochage des annotations vise les sommets et milieux proches, puis la grille ; il peut être désactivé. Couleur → Dégradé propose une couleur de fin et un angle. Les propriétés des arêtes proposent des flèches au début, à la fin ou aux deux extrémités, trois styles et une taille réglable. La molette ajuste de 1 le champ numérique qui a le focus. Les motifs utilisent des icônes avec infobulles. Les exports PNG/SVG incluent ces éléments ; le .map conserve les règles géométriques et utilise la couleur initiale du dégradé.
+
+## Édition des brushes en 3D
+
+Coat s’ouvre sur la **Vue 3D**. Le menu **Options → Double vue** permet de revenir au plan seul, d’afficher les deux vues côte à côte ou d’utiliser deux fenêtres. Avec la perspective active, **ZQSD** déplace la caméra et **A/X** la fait monter ou descendre. Glissez avec le bouton droit pour regarder autour de vous ou avec le bouton du milieu pour déplacer la vue. La molette règle la distance. **Échap** désactive l’outil modal en cours et revient à la sélection.
+
+- **Sélection.** Cliquez sur un brush et utilisez Ctrl pour en sélectionner plusieurs. Choisissez Sommet, Arête ou Face pour afficher les poignées. Glissez une poignée pour la déplacer sur la grille, ou tracez un rectangle dans le vide pour en sélectionner plusieurs. En mode Sommet, Maj-glisser depuis une surface ajoute un point. Rapprochez deux sommets pour les fusionner.
+- **Vitesse de vol.** Dans la barre de la vue 3D ou dans les préférences Caméra 3D, choisissez un multiplicateur de 0,25× à 4×. À 1×, la caméra parcourt 480 unités par seconde.
+- **Percer un mur.** Sélectionnez le brush qui dessine l’ouverture et cliquez sur **Modificateurs → Différence**. Il découpe chaque brush traversé, puis disparaît. Un simple contact laisse les deux objets en place. **Annuler** restaure le volume de découpe et tous les brushes d’origine.
+- **Construction de blocs.** Avec Sélection en mode Objet et sans sélection, glissez sur une face ou dans le vide. Sur une face horizontale, la hauteur suit le pas de grille par défaut. Maintenez **Alt** pendant le glisser pour l’ajuster, ou utilisez le champ Hauteur de la barre contextuelle. Sur un mur, le tracé suit le plan du mur et s’étend d’un pas de grille vers l’extérieur. Dans le vide, le départ se fait à **Z = 0** si le rayon du curseur rencontre ce plan devant la caméra. En vue de dessus, le tracé reprend les bornes Z du dernier brush sélectionné.
+- **Brush convexe.** Posez les points sur des surfaces existantes. Un double-clic reprend tous les sommets de la face. Un glisser trace un rectangle. Maj-glisser extrude le polygone le long de sa normale. Relâchez pour conserver l’aperçu. Appuyez sur Entrée pour créer le brush convexe.
+- **Coupe.** Posez deux ou trois points, puis déplacez-les pour ajuster le plan. Vous pouvez aussi double-cliquer une face pour reprendre son plan. Choisissez le côté à conserver, ou les deux, et validez avec Entrée.
+- **Cisaillement.** Glissez un côté de la boîte de sélection. Alt permet de déplacer verticalement un côté. Activez le verrouillage UV pour conserver l’alignement du matériau.
+- **Onglet Face.** Maj-clic sélectionne une surface et Ctrl+Maj-clic en ajoute ou en retire. Glissez pour déplacer la texture, saisissez le cercle pour la faire pivoter et utilisez la molette pour régler proportionnellement l’échelle des deux axes. Alt-clic sur une autre surface projette le matériau et les UV de la source.
+
+Les images importées sont enregistrées dans le projet Coat. Le fichier Valve 220 conserve les noms de matériaux et les projections UV. Dans l’éditeur externe, chargez la collection de textures du jeu portant ces noms.
+
+### Édition partagée et profil TrenchBroom AZERTY
+
+Avec Sélection active et la sélection vide, glissez pour construire un bloc. Glissez un brush sélectionné pour le déplacer. Maintenez Ctrl au départ pour déplacer une copie. Maj avant de saisir une surface pousse ou tire sa face. Ajoutez Ctrl pour produire une nouvelle pièce. Maj après le début du déplacement verrouille l’axe dominant. Échap annule le geste.
+
+Le profil **TrenchBroom AZERTY** s’active dans **Édition → Préférences**. V/E/F choisissent les poignées de sommet, d’arête et de face. R/T/G activent la rotation, l’échelle et le cisaillement. Ctrl+U cadre la sélection, Ctrl+Espace agrandit la vue active. En mode Coupe (C), posez les points depuis le plan ou la perspective. Ctrl+Entrée parcourt les trois résultats et Entrée applique la coupe. Échap retire le dernier point.
+
+Pour le balayage (Y), sélectionnez une surface avec Maj+clic, déplacez la section d’arrivée, choisissez le trajet et le nombre de segments puis appuyez sur Entrée. Points de contrôle (P) crée et ajuste les patches quadratiques. Créer le premier patch active l’export **Quake3 (Valve)** avec les coordonnées patchDef2. Les projets ordinaires de brushes utilisent **Valve 220**.
+
+Ctrl+3 ouvre les attributs de face avec ce profil. Alt+clic projette les UV de la source, Alt+Maj+clic les tourne vers la face cible et Ctrl+Alt+clic transfère uniquement le matériau. Maj+Alt+double-clic étend la sélection aux faces coplanaires contiguës.
+
+### Textures, échelles et miroir
+
+Déposez des images PNG, JPEG, BMP, GIF ou TIFF dans `Assets/Textures`, à côté de `Coat.exe`. L’onglet **Face** présente les textures par nom, sous-dossier compris. Maj-cliquez sur une face puis cliquez sur la miniature pour incorporer la texture au projet. Glissez les barres U et V pour suivre le changement sur la surface, ou saisissez une valeur et validez avec Entrée. Le cadenas conserve les proportions propres à chaque face.
+
+Dans **Modificateurs → Miroir**, choisissez la normale X, Y ou Z et cliquez sur **Appliquer**. Le pivot actif définit le plan de symétrie. Le résultat s’annule en une étape. Les thèmes **Clair** et **Synthwave** se choisissent dans les préférences d’apparence.
+
+## Arche en plein cintre
+
+Dans **Sélection**, en mode objet, choisissez **Arche** à côté de la commande de sélection de formes et réglez le nombre de coupes. L’inspecteur contient la largeur intérieure, l’épaisseur radiale, la profondeur et l’orientation. Cliquez-glissez pour positionner le centre sur la ligne de naissance de l’arc, puis relâchez pour créer l’arche. L’accrochage à la grille s’applique au point de placement. XZ et YZ donnent une arche verticale. XY place l’arc dans le plan.
+
+Sélectionnez une arche déjà placée pour ajuster ses paramètres avec un aperçu dans les deux vues. **Convertir en brushes** rend ses claveaux indépendants en une action annulable. L’export .map produit un brush convexe par claveau.
+

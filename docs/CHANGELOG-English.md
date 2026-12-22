@@ -1,4 +1,172 @@
-# Coat 1.7.2 — Epicteta Lupercal
+# Coat 2.0.0 — Epicteta Lupercal
+
+Use **File → Save As** to choose a Coat project or a Valve 220 map. **Ctrl+S** updates the active file. Use **.coat** for editable 2D plans, groups, annotations, parametric arches, embedded images and project progress. A **.map** stores brush geometry, material references, UVs and supported entities and patches. **Export to .map** writes a separate copy and keeps the current project active.
+
+## 3D keyboard controls
+
+Choose **Preferences → Keyboard Shortcuts → Keyboard layout**. Automatic follows Windows. Use ZQSD on AZERTY or WASD on QWERTY. Hold Shift to move 50% faster, up to 4×. Ctrl+G groups the selection and Ctrl+Shift+G ungroups it in either view. Choose Custom to restore your own movement keys.
+
+# Coat 2.0.0-preview.37 — Epicteta Lupercal
+
+The 3D viewport batches opaque draws by material and distance and skips fully hidden brushes within partially visible zones. Lightweight anti-aliasing (FXAA) can be turned off in Graphics preferences.
+
+# Coat 2.0.0-preview.36 — Epicteta Lupercal
+
+Shift updates the 3D face highlight even with a stationary pointer. Face highlights remain visible when the face crosses the near clipping plane. Brushes render from the outside only, including translucent materials. On supported OpenGL drivers, the perspective viewport uses a 32-bit floating-point reversed depth buffer for better separation of distant surfaces.
+
+# Coat 2.0.0-preview.35 — Epicteta Lupercal
+
+The 3D viewport skips back faces of opaque brushes and avoids drawing zones fully hidden behind an opaque surface. Nearby zones draw first. Two-sided patches and translucent surfaces retain their existing appearance.
+
+# Coat 2.0.0-preview.34 — Epicteta Lupercal
+
+The world axes remain visible during camera motion in OpenGL. Brushes continue to occlude the axes according to their depth.
+
+# Coat 2.0.0-preview.33 — Epicteta Lupercal
+
+The editable 3D viewport uses OpenGL with persistent mesh buffers, material batches, camera frustum culling and a shader-based surface grid. Brush and face picking still use the editable scene geometry. The previous renderer is available as a fallback if OpenGL initialization fails.
+
+# Coat 2.0.0-preview.32 — Epicteta Lupercal
+
+Open Quake and Valve 220 maps directly from File → Open. Coat reconstructs editable brushes and Quake III patches and carries over materials, UVs and entity properties. Save the project as .coat or export it to .map.
+
+# Coat 2.0.0-preview.31 — Epicteta Lupercal
+
+Unreal Live Sync sends face textures and UVs to Coat Bridge 0.2.0. Boxes using the same image share a material instance, including compatible assets from TrenchBridgePython. The status bar reports missing textures or a missing material parent.
+
+# Coat 2.0.0-preview.30 — Epicteta Lupercal
+
+Options → Unreal Engine → Unreal Live Sync sends rectangular boxes to Coat Bridge 0.1.0 in the current Unreal Editor level. Includes initial sync, committed edits, undo, redo, deletion and manual resend. The status bar reports skipped shapes. See the user guide for setup.
+
+# Coat 2.0.0-preview.29 — Epicteta Lupercal
+
+File → Export to OBJ accepts a destination and exports the selection or the entire scene. Brush groups become named objects in the Wavefront file.
+
+# Coat 2.0.0-preview.28 — Epicteta Lupercal
+
+Build Brush is the first mode under Select and the mode restored by Escape. Dragging a selection rectangle is available in Object, Vertex, Edge and Face selection modes. An object selection rectangle can select whole brush groups.
+
+# Coat 2.0.0-preview.27 — Epicteta Lupercal
+
+The Objects tab in the inspector accepts OBJ, FBX, GLB and STL files with up to 20,000 triangles after triangulation. Set the longest side and drag the preview into the 3D view or the plan. Coat stores imported files in Assets/Models.
+
+Coat converts geometry to editable brushes, groups them on placement and includes them in the project and .map export. The browser flags approximations and lets you compare the result with the source. Open surfaces may gain thickness and fine details may be simplified. Assign textures in Face.
+
+# Coat 2.0.0-preview.26 — Epicteta Lupercal
+
+Object hover in Select mode uses a thin, uniform outline. Graphics preferences now control 3D scene brightness and surface grid opacity.
+
+# Coat 2.0.0-preview.25 — Epicteta Lupercal
+
+The 3D editor uses soft, camera-relative lighting for textured brushes, construction previews and patches.
+
+# Coat 2.0.0-preview.24 — Epicteta Lupercal
+
+- Click a material in Face to texture the selected objects. An explicit face selection takes priority.
+- Tap Space in the plan to cycle through top (XY), front (XZ) and right (YZ) views. Hold Space and drag to pan. A corner indicator shows the two visible axes.
+- The 3D camera starts in perspective with a 95° horizontal field of view. Change it in Editor Preferences under Camera. Press NumPad 5 to toggle orthographic projection. Arrow keys move the camera in the focused viewport.
+- Both viewports use the same dark gray background. Selected outlines follow plan panning. In 3D, hovering over a face also traces the rest of the brush with a thinner stroke.
+- Move, Rotate and Scale are on the top toolbar. Icons have a light gray fill, and unavailable commands stay visible in gray.
+- A new Box starts one grid step thick. Alt still adjusts its height during a horizontal drag in 3D.
+
+# Coat 2.0.0-preview.23 — Epicteta Lupercal
+
+Toolbar, transform and command icons use thinner strokes with sharp corners and flat ends.
+
+# Coat 2.0.0-preview.22 — Epicteta Lupercal
+
+The 3D surface grid uses thinner lines on brushes and their previews.
+
+# Coat 2.0.0-preview.21 — Epicteta Lupercal
+
+Selected 3D brushes show all their edges. Edges occluded by scene geometry remain visible with a dimmer stroke.
+
+# Coat 2.0.0-preview.20 — Epicteta Lupercal
+
+The shared toolbars have independent Texture Lock and UV Lock toggles and buttons to reset the camera or frame the selection. Mouse button 5 frames the focused view. Mouse button 4 swaps the views.
+
+# Coat 2.0.0-preview.19 — Epicteta Lupercal
+
+The Select tool now builds parametric round arches in both views. Choose Box or Arch, set the number of cuts in the toolbar, and set inner width, radial thickness, depth, and orientation in the inspector. Export writes one convex brush per voussoir. Convert to Brushes makes the parts independently editable.
+
+# Coat 2.0.0-preview.18 — Epicteta Lupercal
+
+The central axes share the depth buffer with the 3D geometry. Translation guides follow the center of the object or combined selection. The Face panel shows the full material gallery with direct thumbnail selection.
+
+# Coat 2.0.0-preview.17 — Epicteta Lupercal
+
+The UV preview uses left drag to move the texture, the ring to rotate it, and the wheel to scale both axes. The world axes remain visible over 3D geometry. Dashed guides follow a selection during a move.
+
+# Coat 2.0.0-preview.16 — Epicteta Lupercal
+
+The material browser discovers images in Assets/Textures. Drag either UV scale slider to preview the texture and both numeric values live. The lock preserves each face’s proportions. Mirror reflects brushes around the active pivot on X, Y or Z. Light and Synthwave are available in Preferences.
+
+# Coat 2.0.0-preview.15 — Epicteta Lupercal
+
+Both windows share a compact tabbed inspector. Camera flight ranges from 0.25× to 4× around 480 units per second, including diagonal flight. In Modifiers, Difference uses the selected brush to cut every overlapping brush. A successful cut consumes the cutter and can be undone in one step.
+
+# Coat 2.0.0-preview.14 — Epicteta Lupercal
+
+Box drawing anchors to the face under the pointer or to Z=0 in empty space. The drawing plane stays fixed throughout the drag. Boxes drawn on a wall extend one grid step outward. The top view uses the Z bounds of the last selection.
+
+# Coat 2.0.0-preview.13 — Epicteta Lupercal
+
+World axes X (red), Y (green), and Z (blue) meet at the 3D origin and follow the camera perspective.
+
+# Coat 2.0.0-preview.12 — Epicteta Lupercal
+
+The perspective viewport uses a grey canvas. Grid lines stay on brush surfaces, and hovering over a selected brush shows corner axes and dimensions. Select creates blocks and offers height controls. The Face inspector keeps its UV area and material browser visible with an empty selection. Classic and Bordeaux are supplied as editable JSON themes.
+
+# Coat 2.0.0-preview.11 — Epicteta Lupercal
+
+In the Clip Tool, Ctrl+Enter cycles through Keep Back, Keep Front and Keep Both. Press Enter to apply the displayed cut. Both viewports show the same preview.
+
+# Coat 2.0.0-preview.10 — Epicteta Lupercal
+
+Editor Preferences now groups appearance, keyboard shortcuts, graphics, 3D camera, 2D navigation and audio. Search across settings and commands, transfer a JSON profile and choose a startup layout. Camera speed is shared with the 3D toolbar and saved between sessions.
+
+# Coat 2.0.0-preview.9 — Epicteta Lupercal
+
+The 3D box preview shows all six faces. Brush edits display the project colors, textures and surface grid throughout the drag. The camera control at the right of the 3D options bar adjusts flight speed in world units per second.
+
+# Coat 2.0.0-preview.8 — Epicteta Lupercal
+
+Coat starts in the 3D perspective view. ZQSD move the camera when the 3D viewport has focus. Escape deactivates the current modal tool and returns to Select. The toolbar icons use distinct colors. Brush edits use a muted preview, with a brief wave across the affected surfaces on commit.
+
+# Coat 2.0.0-preview.7 — Epicteta Lupercal
+
+Selected 3D brushes have a thin, bright red-orange outline. The XP gauge stays in the main window when the views switch places. The plan starts in Select mode when creating or opening a project. Leaving the Modifiers tab no longer triggers an index error in the inspector.
+
+# Coat 2.0.0-preview.6 — Epicteta Lupercal
+
+Shared brush editing in the XY plan and perspective view. Select and move objects, duplicate by dragging, resize faces along their normals, and prepare a cut across views. New rotation and scale handles, sectional sweeps and Quake III patch controls share project history. The Face inspector supports projected, rotated and material-only transfers. TrenchBroom AZERTY is an optional keyboard preset.
+
+# Coat 2.0.0-preview.5 — Epicteta Lupercal
+
+Boxes snap to the grid or stack on existing solids. Release the drag to build. Box height follows the grid step until overridden. Shift-click selects a surface across 3D tools, with a persistent face highlight. The compact 3D toolbar groups creation and editing tools.
+
+# Coat 2.0.0-preview.4 — Epicteta Lupercal
+
+## Editable brush surfaces
+
+Create convex brushes, clip and shear solids, and edit vertex, edge and face handles directly in the project viewport. The Face inspector edits materials and Valve 220 UVs. Alt-click transfers the source projection between faces. The surface grid shares the snapping coordinates used by the editing tools.
+
+# Coat 2.0.0-preview.3 — Epicteta Lupercal
+
+## Shared toolbars in Dual View
+
+Both views use the same toolbar and context controls for selection and transforms. The detached window follows the active theme, including tooltips and hover states. The Box tool appears under Shapes and keeps its options when views swap.
+
+
+## Editing in Dual View
+
+Create a box by drawing a snapped base in 3D and entering its height. Both views share the selection, geometry transformations, history, and project XP. Configurable grid shortcuts work from the 3D pane. F11 toggles fullscreen for the receiving window.
+
+
+## Shared dual view
+
+Open Dual View from the Options menu to arrange the 2D plan and 3D project preview side by side or in two windows. Either side mouse button swaps the views. The 3D preview shows exportable geometry, highlights the project selection, and uses a shared grid step.
+
 
 ## 1.7.2 — Lower overhead when reopening plans
 

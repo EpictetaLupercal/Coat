@@ -18,8 +18,7 @@ internal sealed class MenuDecoration : Grid
 
     private const int TileWidth = 320;
     private const int TileHeight = 480;
-    private static readonly Lazy<BitmapSource> ClassicFacets = new(() => RenderFacets(false));
-    private static readonly Lazy<BitmapSource> BordeauxFacets = new(() => RenderFacets(true));
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ThemeFile, BitmapSource> Facets = new();
     private readonly TranslateTransform drift = new();
     private readonly DependencyProperty axis;
     private readonly DoubleAnimation animation;
@@ -29,7 +28,7 @@ internal sealed class MenuDecoration : Grid
     internal double Offset => (double)drift.GetValue(axis);
     internal bool IsAnimating => drift.HasAnimatedProperties;
 
-    internal MenuDecoration(MenuSurface surface, bool bordeaux)
+    internal MenuDecoration(MenuSurface surface, MainWindow host)
     {
         Surface = surface;
         IsHitTestVisible = false;
@@ -43,8 +42,8 @@ internal sealed class MenuDecoration : Grid
             AccelerationRatio = inspector ? 0 : .25, DecelerationRatio = inspector ? 0 : .25
         };
         animation.Freeze();
-        if (inspector) BuildFacets(bordeaux);
-        else BuildCircuits(bordeaux);
+        if (inspector) BuildFacets(host);
+        else BuildCircuits(host);
 
         Loaded += (_, _) =>
         {
@@ -62,10 +61,10 @@ internal sealed class MenuDecoration : Grid
         SetResourceReference(MotionAllowedProperty, SystemParameters.ClientAreaAnimationKey);
     }
 
-    private void BuildCircuits(bool bordeaux)
+    private void BuildCircuits(MainWindow host)
     {
-        var trace = EditorCanvas.Brush(bordeaux ? "#987366" : "#53778F");
-        var signal = EditorCanvas.Brush(bordeaux ? "#BA8B84" : "#6E9DB6");
+        var trace = host.ThemeBrush("CircuitTrace");
+        var signal = host.ThemeBrush("CircuitSignal");
         var board = new Canvas { Width = 1200, Height = 86 };
         Children.Add(new Viewbox { Stretch = Stretch.Fill, Child = board });
         void Trace(string data, Brush brush, double opacity, bool moves = false)
@@ -80,9 +79,9 @@ internal sealed class MenuDecoration : Grid
         Trace("M186,63 H212 M501,45 H526 M598,11 l3,-3 3,3 -3,3 Z M665,70 H692 M807,17 H831 M1049,28 H1077", signal, .46, moves: true);
     }
 
-    private void BuildFacets(bool bordeaux)
+    private void BuildFacets(MainWindow host)
     {
-        var tile = bordeaux ? BordeauxFacets.Value : ClassicFacets.Value;
+        var tile = Facets.GetValue(host.ActiveTheme, _ => RenderFacets(host));
         var viewport = new Canvas { Width = TileWidth, Height = TileHeight, ClipToBounds = true };
         var strip = new Canvas { Width = TileWidth, Height = TileHeight * 2, RenderTransform = drift };
         // Both copies share one texture. Moving the strip by a tile yields the same frame at the loop boundary.
@@ -95,15 +94,15 @@ internal sealed class MenuDecoration : Grid
         Children.Add(new Viewbox { Stretch = Stretch.Fill, Child = viewport });
     }
 
-    private static BitmapSource RenderFacets(bool bordeaux)
+    private static BitmapSource RenderFacets(MainWindow host)
     {
         var visual = new DrawingVisual();
         using (var drawing = visual.RenderOpen())
         {
-            var lip = EditorCanvas.Brush(bordeaux ? "#25B78EA8" : "#2695B5D0");
-            var side = EditorCanvas.Brush(bordeaux ? "#1D846481" : "#1D6187A9");
-            var shade = EditorCanvas.Brush(bordeaux ? "#360E101C" : "#36101723");
-            var edge = new Pen(EditorCanvas.Brush(bordeaux ? "#1BCEA2B9" : "#1BACC8E0"), .8);
+            var lip = host.ThemeBrush("FacetTop");
+            var side = host.ThemeBrush("FacetSide");
+            var shade = host.ThemeBrush("FacetShade");
+            var edge = new Pen(host.ThemeBrush("FacetEdge"), .8);
             // Each prism shares a raised corner across three faces, with light from the upper left.
             drawing.PushOpacity(.82);
             drawing.DrawGeometry(lip, edge, Geometry.Parse("M112,63 L237,22 320,101 217,68 Z M24,182 L135,146 224,217 116,190 Z M140,346 L257,303 320,379 232,347 Z M8,396 L68,372 112,412 56,400 Z"));

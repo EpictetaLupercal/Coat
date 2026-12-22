@@ -119,6 +119,7 @@ public partial class Plan
         if (!Levels.Contains(level)) return;
         Edges.RemoveAll(e => LevelOf(e) == level); Vertices.RemoveAll(v => v.Level == level);
         Annotations.RemoveAll(a => a.Level == level);
+        Brushes.RemoveAll(b => b.Level == level); Patches.RemoveAll(q=>q.Level==level);
         Levels.Remove(level); LevelHeights.Remove(level);
         if (Levels.Count == 0) EnsureLevel(0);
         if (ActiveLevel == level) ActiveLevel = Levels.OrderBy(l => Math.Abs((long)l - level)).ThenBy(l => l).First();
@@ -147,7 +148,7 @@ public partial class Plan
     {
         // These indexes are local to this operation: coordinates and lists are freely editable elsewhere.
         var verticesById = Vertices.ToDictionary(v => v.Id);
-        var oldFaces = (Fills.Count == 0 ? Enumerable.Empty<Face>() : Faces()).Where(f => Fills.ContainsKey(f.Key)).Select(f => (Poly: f.Vertices.Select(id => verticesById[id].P).ToList(), Color: Fills[f.Key], Pattern: FillPatterns.GetValueOrDefault(f.Key), Gradient: Gradients.GetValueOrDefault(f.Key), f.Level)).ToList();
+        var oldFaces = (Fills.Count == 0 ? Enumerable.Empty<Face>() : Faces()).Where(f => Fills.ContainsKey(f.Key)).Select(f => (Poly: f.Vertices.Select(id => verticesById[id].P).ToList(), Color: Fills[f.Key], Pattern: FillPatterns.GetValueOrDefault(f.Key), Gradient: Gradients.GetValueOrDefault(f.Key), Height: VolumeHeights.GetValueOrDefault(f.Key), f.Level)).ToList();
         var aliases = new Dictionary<int, int>(); var unique = new List<Vertex>();
         var buckets = new Dictionary<(int, long, long), List<(Vertex Vertex, int Order)>>();
         foreach (var v in Vertices)
@@ -221,19 +222,21 @@ public partial class Plan
         Vertices.RemoveAll(v => !v.KeepPoint && !used.Contains(v.Id));
         RemapGroups(edgeMap, aliases);
         var fresh = new Dictionary<string, string>();
+        var heights = new Dictionary<string, double>();
         var patterns = new Dictionary<string, FillPattern>();
         var gradients = new Dictionary<string, GradientFill>();
         foreach (var f in Faces())
         {
-            if (Fills.TryGetValue(f.Key, out var c)) { fresh[f.Key] = c; patterns[f.Key] = FillPatterns.GetValueOrDefault(f.Key); if (Gradients.TryGetValue(f.Key, out var gradient)) gradients[f.Key] = gradient; }
+            if (Fills.TryGetValue(f.Key, out var c)) { fresh[f.Key] = c; if (VolumeHeights.TryGetValue(f.Key, out double height)) heights[f.Key] = height; patterns[f.Key] = FillPatterns.GetValueOrDefault(f.Key); if (Gradients.TryGetValue(f.Key, out var gradient)) gradients[f.Key] = gradient; }
             else
             {
                 var a = verticesById[f.Vertices[0]].P; var b = verticesById[f.Vertices[1]].P; var d = b - a;
                 var sample = (a + b) * 0.5 + new V2(-d.Y, d.X) * (0.0001 / Math.Max(d.Length, 1));
                 var match = oldFaces.LastOrDefault(x => x.Level == f.Level && Inside(sample, x.Poly));
-                if (match.Poly != null) { fresh[f.Key] = match.Color; patterns[f.Key] = match.Pattern; if (match.Gradient != null) gradients[f.Key] = match.Gradient; }
+                if (match.Poly != null) { fresh[f.Key] = match.Color; if (match.Height > 0) heights[f.Key] = match.Height; patterns[f.Key] = match.Pattern; if (match.Gradient != null) gradients[f.Key] = match.Gradient; }
             }
         }
+        VolumeHeights = heights;
         Fills = fresh; FillPatterns = patterns; Gradients = gradients;
     }
     // Walk the left side of each directed half edge. Positive loops are bounded faces.
@@ -348,10 +351,10 @@ public partial class Plan
 
     internal static Plan Validate(Plan p)
     {
-        if (p.Version < 1 || p.Version > 6) throw new InvalidDataException(L.T("Version du fichier non prise en charge."));
+        if (p.Version < 1 || p.Version > 8) throw new InvalidDataException(L.T("Version du fichier non prise en charge."));
         if (p.Version == 1) { p.ActiveLevel = 0; p.Levels = new() { 0 }; foreach (var v in p.Vertices ?? new()) v.Level = 0; }
         if (p.Version < 3) p.Groups = new();
-        p.Version = 6;
+        p.Version = (p.Brushes?.Count > 0 || p.MaterialImages?.Count > 0 || p.Version==7) ? 7 : 6;
         if (p.Vertices == null || p.Edges == null || p.Fills == null || p.Vertices.Count > 20000 || p.Edges.Count > 30000) throw new InvalidDataException(L.T("Géométrie absente ou trop volumineuse."));
         if (p.Vertices.Select(v => v.Id).Distinct().Count() != p.Vertices.Count || p.Edges.Select(e => e.Id).Distinct().Count() != p.Edges.Count) throw new InvalidDataException(L.T("Identifiants dupliqués."));
         var ids = p.Vertices.Select(v => v.Id).ToHashSet();
@@ -365,6 +368,13 @@ public partial class Plan
         if (p.LevelHeights == null) throw new InvalidDataException(L.T("Hauteurs Z ou couleur des murs invalides."));
         p.ValidateDecorations();
         p.ValidateMapSettings();
+        p.ValidateBrushes();
+        if (p.ImportedMapEntities?.Any(e => e?.Properties == null || e.Brushes == null || e.Patches == null ||
+            e.Properties.Values.Any(value => value == null) || e.Brushes.Any(string.IsNullOrEmpty) ||
+            e.Patches.Any(string.IsNullOrEmpty)) == true)
+            throw new InvalidDataException(L.T("Métadonnées d’entités .map invalides."));
+        if(p.Patches==null || p.Patches.Any(q=>q==null || !q.Valid || !p.Levels.Contains(q.Level)) || p.Patches.Select(q=>q.Id).Distinct().Count()!=p.Patches.Count)
+            throw new InvalidDataException(L.T("Patch Quake III invalide."));
         p.NextId = Math.Max(p.NextId, p.Vertices.Select(v => v.Id).Concat(p.Edges.Select(e => e.Id)).Concat(p.Groups.Select(g => g.Id)).Concat(p.Annotations.Select(a => a.Id)).DefaultIfEmpty(0).Max() + 1);
         if (p.Background != null)
         {
@@ -395,6 +405,11 @@ public class History
     private readonly List<PlanSnapshot> redo = new();
     public bool CanUndo => undo.Count > 0;
     public bool CanRedo => redo.Count > 0;
+    internal PlanSnapshot? Latest => undo.Count==0 ? null : undo[^1];
+    internal void Withdraw(PlanSnapshot expected)
+    {
+        if(Latest==expected) undo.RemoveAt(undo.Count-1);
+    }
     public void Push(string before) => Push(PlanSnapshot.Capture(Plan.Parse(before)));
 
     internal void Push(PlanSnapshot before)

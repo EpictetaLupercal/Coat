@@ -18,7 +18,7 @@ public partial class MainWindow : Window
     public EditorCanvas Canvas { get; }
     public History History { get; } = new();
     private StackPanel inspector = new();
-    private StackPanel levelsPanel = new() { Margin = new Thickness(12, 9, 12, 0) };
+    private StackPanel levelsPanel => buildingInspector!.Levels;
     private TextBlock statusLeft = new(), statusRight = new();
     private readonly PresentationMonitor presentationMonitor = new();
     private readonly Dictionary<EditorTool, Button> toolButtons = new();
@@ -26,11 +26,12 @@ public partial class MainWindow : Window
     private readonly int[] steps = { 1, 2, 4, 8, 16, 32, 64, 128, 256, 512 };
     private PlanSnapshot saved;
     private string file = "";
+    private string? incompleteMap;
     private string moveXText = "0", moveYText = "0";
     private (long Length, DateTime Written)? openFileVersion;
     private bool updating;
     private bool compactLevels;
-    private MenuDecoration? topDecoration, inspectorDecoration;
+    private MenuDecoration? topDecoration;
     private double inspectorWidth = 276;
     private readonly CommandHints hints;
     public bool TestMode { get; set; }
@@ -38,37 +39,48 @@ public partial class MainWindow : Window
     private Brush B(string c) => EditorCanvas.Brush(ChromeColor(c));
     public MainWindow()
     {
+        MaterialLibrary.Refresh();
+        Loaded += (_, _) => WatchMaterialLibrary();
         hints = new CommandHints(this);
         Title = AppVersion.Title; Width = 1440; Height = 900; MinWidth = 1050; MinHeight = 680;
         WindowStartupLocation = WindowStartupLocation.CenterScreen; Background = B("#141B25"); Foreground = B("#DCE4ED"); FontFamily = new FontFamily("Segoe UI"); FontSize = 13;
-        SetTheme(); Icon = OfficialLogo; Canvas = new EditorCanvas(this); Language = XmlLanguage.GetLanguage(L.Culture.Name);
+        SetTheme(); Background = ThemeBrush("WindowBackground"); Foreground = ThemeBrush("WindowText"); Icon = OfficialLogo; Canvas = new EditorCanvas(this); Language = XmlLanguage.GetLanguage(L.Culture.Name);
         BuildInterface();
         saved = PlanSnapshot.Capture(Document); Canvas.RefreshGeometry(); UpdateInspector(); UpdateToolButtons(); UpdateStatus();
-        hints.Listen(this,this); PreviewKeyDown += OnKey; PreviewKeyUp += (_, _) => Canvas.InvalidateVisual();
+        Canvas.PreviewKeyUp += OnPlanAxisKeyUp;
+        Canvas.PreviewMouseDown += (_, _) => planAxisOnSpaceUp = false;
+        Canvas.LostKeyboardFocus += (_, _) => planAxisOnSpaceUp = false;
+        hints.Listen(this,this); PreviewKeyDown += OnKeyFromPane; PreviewMouseUp += OnViewportMouseUp; PreviewKeyUp += (_, _) => Canvas.InvalidateVisual();
         PreviewTextInput += OnFocusTextInput;
+        InputLanguageManager.Current.InputLanguageChanged += KeyboardChanged;
+        Closed += (_, _) => InputLanguageManager.Current.InputLanguageChanged -= KeyboardChanged;
         Closing += (_, e) => { Canvas.CancelGesture(); if (!TestMode && !CheckSave()) e.Cancel = true; };
-        Closed += (_, _) => { Canvas.GlPlan.Close(); presentationMonitor.Dispose(); editorSounds.Dispose(); };
-        Loaded += (_, _) => { if (!TestMode) presentationMonitor.Start(); Canvas.Focus(); };
-        SizeChanged += (_, _) => { bool compact = ActualHeight < 760; if (compact != compactLevels) { compactLevels = compact; if (inspectorPage == InspectorPage.Plan) UpdateLevels(); } };
+        Closed += (_, _) => { StopUnreal(); FlushFlightSpeed(); Canvas.GlPlan.Close(); projectPane?.StopGpu(); presentationMonitor.Dispose(); editorSounds.Dispose(); };
+        Loaded += (_, _) => { if (!TestMode) presentationMonitor.Start(); FocusMainViewport(); };
+        SizeChanged += (_, _) => { bool compact = ActualHeight < 760; if (compact != compactLevels) { compactLevels = compact; if (inspectorPage == InspectorPage.Plan) UpdateInspector(); } };
     }
+    private void KeyboardChanged(object sender, InputLanguageEventArgs e)
+    {
+        if (Shortcuts.Layout != KeyboardProfile.Automatic) return;
+        projectPane?.StopFlight();
+        RefreshShortcutHints();
+    }
+
     private void BuildInterface()
     {
+        DetachView(planPane);
         if (VisualTreeHelper.GetParent(Canvas.GlPlan) is Panel glParent) glParent.Children.Remove(Canvas.GlPlan);
         if (VisualTreeHelper.GetParent(Canvas) is Panel parent) parent.Children.Remove(Canvas);
         if (VisualTreeHelper.GetParent(Canvas.Feedback) is Panel feedbackParent) feedbackParent.Children.Remove(Canvas.Feedback);
-        inspector = new(); levelsPanel = new() { Margin = new Thickness(0, 0, 0, 10) };
         statusLeft = new(); statusRight = new(); gridChoice = new(); toolButtons.Clear(); shortcutMenus.Clear(); menuCommands.Clear(); featureMenus.Clear();
-        var root = new Grid { Background = B("#141B25") };
+        var root = new Grid { Background = ThemeBrush("WindowBackground") };
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(38) });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(48) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition());
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(30) });
-        Content = root; hints.Install(root);
-        var toolbarBorder = new Border { Background = B("#1B2430"), BorderBrush = B("#2B3645"), BorderThickness = new Thickness(0, 1, 0, 1) };
-        Grid.SetRow(toolbarBorder, 1);
-        root.Children.Add(toolbarBorder);
-        topDecoration = Shortcuts.AnimatedMenus ? new MenuDecoration(MenuSurface.Top, IsBordeaux) : null;
+        Content = root; chromeRoot = root; hints.Install(root);
+        topDecoration = Shortcuts.AnimatedMenus ? new MenuDecoration(MenuSurface.Top, this) : null;
         if (topDecoration != null)
         {
             Grid.SetRowSpan(topDecoration, 2);
@@ -83,46 +95,33 @@ public partial class MainWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(brand, "Coat");
         header.Children.Add(brand);
         var menu = new Menu { Background = MenuBack, Foreground = MenuInk, VerticalAlignment = VerticalAlignment.Center };
-        var fm = Menu(L.T("Fichier")); Add(fm, L.T("Nouveau plan"), "Ctrl+N", New); Add(fm, L.T("Ouvrir…"), "Ctrl+O", Open); recentMenu = DropDownItem(L.T("Ouvert récemment")); fm.Items.Add(recentMenu); UpdateRecentMenu(); Add(fm, L.T("Enregistrer"), "Ctrl+S", () => Save()); Add(fm, L.T("Enregistrer sous…"), "Ctrl+Maj+S", () => Save(true)); fm.Items.Add(new Separator()); Add(fm, L.T("Importer une image…"), "Ctrl+I", ImportImage); Add(fm, L.T("Exporter en PNG…"), "", ExportPng); Add(fm, L.T("Exporter en SVG…"), "", ExportSvg); Add(fm, L.T("Exporter en .map…"), "", ExportMap); fm.Items.Add(new Separator()); Add(fm, L.T("Charger le plan d’exemple"), "", LoadDemo); Add(fm, L.T("Quitter"), "Alt+F4", Close); menu.Items.Add(fm);
+        var fm = Menu(L.T("Fichier")); Add(fm, L.T("Nouveau plan"), "Ctrl+N", New); Add(fm, L.T("Ouvrir…"), "Ctrl+O", Open); recentMenu = DropDownItem(L.T("Ouvert récemment")); fm.Items.Add(recentMenu); UpdateRecentMenu(); Add(fm, L.T("Enregistrer"), "Ctrl+S", () => Save()); Add(fm, L.T("Enregistrer sous…"), "Ctrl+Maj+S", () => Save(true)); fm.Items.Add(new Separator()); Add(fm, L.T("Importer une image…"), "Ctrl+I", ImportImage); Add(fm, L.T("Exporter en PNG…"), "", ExportPng); Add(fm, L.T("Exporter en SVG…"), "", ExportSvg); Add(fm, L.T("Exporter en .map…"), "", ExportMap); Add(fm, L.T("Exporter en OBJ…"), "", ExportObj); fm.Items.Add(new Separator()); Add(fm, L.T("Charger le plan d’exemple"), "", LoadDemo); Add(fm, L.T("Quitter"), "Alt+F4", Close); menu.Items.Add(fm);
         var em = Menu(L.T("Édition")); Add(em, L.Undo, "Ctrl+Z", Undo); Add(em, L.T("Rétablir"), "Ctrl+Y", Redo); em.Items.Add(new Separator()); Add(em, L.T("Tout sélectionner"), "Ctrl+A", Canvas.SelectAll); Add(em, L.T("Dupliquer la sélection"), "Ctrl+D", Duplicate); Add(em, L.T("Supprimer la sélection"), L.T("Suppr"), Canvas.DeleteSelection); menu.Items.Add(em);
         Add(em, L.T("Grouper la sélection"), "Ctrl+G", GroupSelection); Add(em, L.T("Dissocier les groupes"), "Ctrl+Maj+G", UngroupSelection);
         Add(em, L.T("Copier"), "Ctrl+C", () => CopySelection()); Add(em, L.T("Couper"), "Ctrl+X", CutSelection); Add(em, L.T("Coller"), "Ctrl+V", PasteSelection);
-        Add(em, L.T("Préférences…"), "Ctrl+OemComma", ShowPreferences);
-        var vm = Menu(L.T("Affichage")); Add(vm, L.T("Cadrer le plan"), L.T("Origine"), Canvas.Fit); Add(vm, L.T("Revenir à l’origine"), "", () => { Canvas.Center = new(); Canvas.Zoom = 1; Canvas.InvalidateVisual(); UpdateStatus(); }); Add(vm, L.T("Afficher / masquer la grille"), "G", () => { Canvas.ShowGrid = !Canvas.ShowGrid; Canvas.InvalidateVisual(); }); Add(vm, L.T("Afficher / masquer les longueurs"), "M", () => { Canvas.ShowLengths = !Canvas.ShowLengths; Canvas.InvalidateVisual(); }); Add(vm, L.T("Afficher les niveaux supérieurs"), "H", ToggleUpperLevels); upperLevelsMenu = (MenuItem)vm.Items[vm.Items.Count - 1]; upperLevelsMenu.IsCheckable = true; Add(vm, L.T("Afficher les niveaux inférieurs"), "Shift+H", ToggleLowerLevels); lowerLevelsMenu = (MenuItem)vm.Items[vm.Items.Count - 1]; lowerLevelsMenu.IsCheckable = true; lowerLevelsMenu.IsChecked = Canvas.ShowLowerLevels; Add(vm, L.T("Organisation"), "", ShowOrganization); menu.Items.Add(vm);
+        Add(em, L.T("Préférences de l’éditeur"), "Ctrl+OemComma", ShowPreferences);
+        var vm = Menu(L.T("Affichage")); Add(vm, L.T("Cadrer le plan"), L.T("Origine"), Canvas.Fit); Add(vm, L.T("Revenir à l’origine"), "", Canvas.ResetView); Add(vm, L.T("Afficher / masquer la grille"), "G", () => { Canvas.ShowGrid = !Canvas.ShowGrid; Canvas.InvalidateVisual(); }); Add(vm, L.T("Afficher / masquer les longueurs"), "M", () => { Canvas.ShowLengths = !Canvas.ShowLengths; Canvas.InvalidateVisual(); }); Add(vm, L.T("Afficher les niveaux supérieurs"), "H", ToggleUpperLevels); upperLevelsMenu = (MenuItem)vm.Items[vm.Items.Count - 1]; upperLevelsMenu.IsCheckable = true; Add(vm, L.T("Afficher les niveaux inférieurs"), "Shift+H", ToggleLowerLevels); lowerLevelsMenu = (MenuItem)vm.Items[vm.Items.Count - 1]; lowerLevelsMenu.IsCheckable = true; lowerLevelsMenu.IsChecked = Canvas.ShowLowerLevels; Add(vm, L.T("Organisation"), "", ShowOrganization); menu.Items.Add(vm);
         var options = Menu(L.T("Options"));
         Add(vm, L.T(ShortcutSettings.FocusAction), "", Canvas.ToggleSelectionFocus);
         focusMenu = (MenuItem)vm.Items[^1];
         focusMenu.IsCheckable = true;
-        Add(options, L.T("Vue 3D"), "", Open3DView);
+        Add(options, L.T("Vue 3D"), "", ShowPerspective);
+        Add(options, L.T("Aperçu du cube"), "", Open3DView);
+        AddDualViewCommands(options);
+        Add(options, L.T("Options graphiques"), "", ShowGraphicsOptions);
         Add(options, L.T("Sons de l’éditeur"), "", ShowSoundPreferences);
+        AddUnrealMenu(options);
         menu.Items.Add(options);
         menu.Items.Add(BuildPluginsMenu());
         var hm = Menu(L.T("Aide")); Add(hm, L.T("Raccourcis et prise en main"), "F1", Help); Add(hm, L.T("À propos de Coat"), "", () => AppDialog.Show(this, AppVersion.Title + "\n\nEpicteta Lupercal\n\n" + L.T("Éditeur de plans et blueprints pour level design."), L.T("À propos de Coat"), MessageBoxButton.OK, MessageBoxImage.Information)); menu.Items.Add(hm); header.Children.Add(menu);
         var version = new TextBlock { Text = "EPICTETA LUPERCAL  /  " + AppVersion.Number, FontSize = 10, Foreground = B("#728196"), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right }; DockPanel.SetDock(version, Dock.Right); header.Children.Add(version);
         root.Children.Add(header);
-        var toolbar = new DockPanel { Margin = new Thickness(12, 5, 12, 5), LastChildFill = false };
-        Grid.SetRow(toolbar, 1);
-        root.Children.Add(toolbar);
-        var contextBar = CreateContextBar();
+        planToolbarFrame = CreateToolbarFrame();
+        Grid.SetRow(planToolbarFrame, 1);
+        root.Children.Add(planToolbarFrame);
+        var contextBar = planOptions = CreateContextBar();
         Grid.SetRow(contextBar, 2);
         root.Children.Add(contextBar);
-        AddTool(toolbar, EditorTool.Select, L.T("Sélection"));
-        AddTool(toolbar, EditorTool.Mirror, L.T("Miroir"));
-        AddToolbarDivider(toolbar);
-        AddTool(toolbar, EditorTool.Draw, L.T("Dessin")); AddTool(toolbar, EditorTool.Dimension, L.T("Cotation")); AddTool(toolbar, EditorTool.Erase, L.T("Gomme")); AddTool(toolbar, EditorTool.Paint, L.T("Couleur"));
-        AddTool(toolbar, EditorTool.Shapes, L.T("Shapes"));
-        AddToolbarDivider(toolbar);
-        AddTool(toolbar, EditorTool.Annotation, L.T("Texte"));
-        AddTool(toolbar, EditorTool.Token, L.T("Jetons"));
-        toolbar.Children.Add(new Border { Background = B("#354151"), Width = 1, Margin = new Thickness(12, 5, 14, 5) });
-        toolbar.Children.Add(new TextBlock { Text = L.T("GRILLE"), FontSize = 10, Foreground = B("#96A4B6"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
-        gridChoice.Width = 108; gridChoice.Height = 32; gridChoice.VerticalAlignment = VerticalAlignment.Center;
-        foreach (var step in steps) gridChoice.Items.Add(step + L.T(" unités")); gridChoice.SelectedIndex = 5;
-        gridChoice.SelectionChanged += (_, _) => { if (!updating && gridChoice.SelectedIndex >= 0) SetGrid(steps[gridChoice.SelectedIndex]); }; toolbar.Children.Add(gridChoice);
-        var save = Button(L.T("Enregistrer"), () => Save(), "Enregistrer"); IconButton(save,L.T("Enregistrer"),SaveGlyph,L.T("Enregistrez le plan en cours.")); DockPanel.SetDock(save, Dock.Right); toolbar.Children.Add(save);
-        var fit = Button("", Canvas.Fit, "Cadrer"); IconButton(fit,L.T("Cadrer le plan"),FitGlyph,L.T("Ajustez la vue pour afficher tout le plan.")); DockPanel.SetDock(fit, Dock.Right); toolbar.Children.Add(fit);
-        save.Background = ToolbarSurface("#263241");
-        fit.Background = ToolbarSurface("#263241");
         var body = new Grid();
         body.ColumnDefinitions.Add(new ColumnDefinition { MinWidth = 420 });
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
@@ -130,11 +129,22 @@ public partial class MainWindow : Window
         body.ColumnDefinitions.Add(inspectorColumn);
         Grid.SetRow(body, 3);
         root.Children.Add(body);
-        body.Children.Add(Canvas.GlPlan);
-        body.Children.Add(Canvas);
-        body.Children.Add(Canvas.Feedback);
+        viewArea = new Grid { ClipToBounds = true };
+        body.Children.Add(viewArea);
+        planPane = new Grid { Focusable = true, ClipToBounds = true };
+        planViewport = new Grid();
+        planPane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        planPane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        planPane.RowDefinitions.Add(new RowDefinition());
+        Grid.SetRow(planViewport, 2);
+        planPane.Children.Add(planViewport);
+        planViewport.Children.Add(Canvas.GlPlan);
+        planViewport.Children.Add(Canvas);
+        planViewport.Children.Add(Canvas.Feedback);
         rts = new RtsHud(this, rts?.IsMapCollapsed == true);
-        body.Children.Add(rts);
+        planViewport.Children.Add(rts);
+        InstallPlanModelDrop(planViewport);
+        ArrangeViews();
         var splitter = new GridSplitter
         {
             Width = 8, HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -146,16 +156,10 @@ public partial class MainWindow : Window
         splitter.KeyUp += (_,_) => inspectorWidth = inspectorColumn.Width.Value;
         Grid.SetColumn(splitter, 1);
         body.Children.Add(splitter);
-        var sidebar = new Border { Background = B(IsBordeaux ? "#302632" : "#1D2A39"), BorderBrush = B("#303B49"), BorderThickness = new Thickness(1, 0, 0, 0) };
-        Grid.SetColumn(sidebar, 2);
-        body.Children.Add(sidebar);
-        var sideLayout = new DockPanel();
-        inspectorDecoration = Shortcuts.AnimatedMenus ? new MenuDecoration(MenuSurface.Inspector, IsBordeaux) : null;
-        sidebar.Child = inspectorDecoration != null
-            ? new Grid { Children = { inspectorDecoration, sideLayout } }
-            : sideLayout;
-        AddInspectorTabs(sideLayout);
-        inspector.Margin = new Thickness(12, 9, 12, 12);
+        mainInspector = new InspectorPanel(this);
+        Grid.SetColumn(mainInspector, 2);
+        body.Children.Add(mainInspector);
+        if (detachedBody != null) InstallDetachedInspector();
         var status = new DockPanel { Margin = new Thickness(14, 0, 14, 0) };
         statusLeft.FontSize = statusRight.FontSize = 11; statusLeft.Foreground = statusRight.Foreground = B("#9BA9BA"); statusLeft.VerticalAlignment = statusRight.VerticalAlignment = VerticalAlignment.Center;
         var fps = new PresentedFps(presentationMonitor)
@@ -165,6 +169,7 @@ public partial class MainWindow : Window
         };
         DockPanel.SetDock(fps, Dock.Right);
         status.Children.Add(fps);
+        AddUnrealStatus(status);
         statusRight.HorizontalAlignment = HorizontalAlignment.Right; DockPanel.SetDock(statusRight, Dock.Right); status.Children.Add(statusRight); status.Children.Add(statusLeft); Grid.SetRow(status, 4); root.Children.Add(status);
 
     }
@@ -172,17 +177,22 @@ public partial class MainWindow : Window
     internal void SetMenuPanPaused(bool paused)
     {
         topDecoration?.PauseForPan(paused);
-        inspectorDecoration?.PauseForPan(paused);
+        mainInspector?.Decoration?.PauseForPan(paused);
+        detachedInspector?.Decoration?.PauseForPan(paused);
     }
     internal void ChangeLanguage(string language)
     {
-        Canvas.CancelGesture(); L.SetLanguage(language); SetTheme(); Background=B("#141B25"); Foreground=B("#DCE4ED");
+        Canvas.CancelGesture(); L.SetLanguage(language); SetTheme(); Background=ThemeBrush("WindowBackground"); Foreground=ThemeBrush("WindowText");
         Language = System.Windows.Markup.XmlLanguage.GetLanguage(L.Culture.Name);
         if (view3DWindow != null) view3DWindow.Title = L.T("Vue 3D");
         BuildInterface();
-        updating = true; gridChoice.SelectedIndex = Array.IndexOf(steps, Document.Grid); updating = false;
+        RefreshDetachedTheme();
+        RefreshProjectToolbar();
+        projectPane?.ApplyTheme();
+        SyncGridControl();
+        Canvas.GlPlan.RefreshPalette();
         if (upperLevelsMenu != null) upperLevelsMenu.IsChecked = Canvas.ShowUpperLevels;
-        UpdateInspector(); UpdateToolButtons(); RefreshShortcutHints(); Canvas.InvalidateVisual(); Canvas.Focus();
+        UpdateInspector(); UpdateToolButtons(); RefreshShortcutHints(); Canvas.InvalidateVisual(); FocusMainViewport();
     }
     private void SetTheme()
     {
@@ -190,26 +200,26 @@ public partial class MainWindow : Window
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
  <Style TargetType="Button">
   <Setter Property="Foreground" Value="#D9E3EC"/><Setter Property="Background" Value="#263241"/><Setter Property="BorderBrush" Value="#364455"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="12,7"/><Setter Property="Cursor" Value="Hand"/><Setter Property="VerticalContentAlignment" Value="Center"/>
-  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#78DCC1"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.65"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.4"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource ButtonHoverBorder}"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.65"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.4"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
  </Style>
  <Style TargetType="TextBox"><Setter Property="Background" Value="#141D28"/><Setter Property="Foreground" Value="#DFE8F2"/><Setter Property="CaretBrush" Value="#78DCC1"/><Setter Property="BorderBrush" Value="#3B485A"/><Setter Property="Padding" Value="8,6"/><Setter Property="SelectionBrush" Value="#437D70"/></Style>
  <Style TargetType="ComboBox"><Setter Property="Foreground" Value="#DFE8F2"/><Setter Property="Background" Value="#263241"/><Setter Property="BorderBrush" Value="#3B485A"/><Setter Property="Padding" Value="8,6"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox"><Grid><ToggleButton Focusable="False" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"><ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="#263241" BorderBrush="#3B485A" BorderThickness="1" CornerRadius="4"><TextBlock Text="⌄" Foreground="#B9C7D8" HorizontalAlignment="Right" Margin="0,0,9,0" VerticalAlignment="Center"/></Border></ControlTemplate></ToggleButton.Template></ToggleButton><ContentPresenter Margin="9,0,25,0" VerticalAlignment="Center" IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"/><Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False"><Border Background="#263241" BorderBrush="#4A5B70" BorderThickness="1" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"><ScrollViewer MaxHeight="360"><ItemsPresenter/></ScrollViewer></Border></Popup></Grid></ControlTemplate></Setter.Value></Setter>
  </Style>
  <Style TargetType="ComboBoxItem"><Setter Property="Foreground" Value="#DFE8F2"/><Setter Property="Padding" Value="10,6"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem"><Border x:Name="b" Padding="{TemplateBinding Padding}" Background="#263241"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsHighlighted" Value="True"><Setter TargetName="b" Property="Background" Value="#436155"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
- <Style TargetType="MenuItem"><Setter Property="Background" Value="White"/><Setter Property="Foreground" Value="Black"/><Setter Property="Padding" Value="9,5"/></Style>
  <Style TargetType="CheckBox"><Setter Property="Foreground" Value="#BCC9D9"/><Setter Property="Margin" Value="0,6,0,6"/></Style>
  <Style TargetType="ToolTip"><Setter Property="Background" Value="#263241"/><Setter Property="Foreground" Value="#E1EBF5"/></Style>
  <Style TargetType="ScrollBar"><Setter Property="Background" Value="#1B2430"/><Setter Property="Width" Value="8"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar"><Grid Background="{TemplateBinding Background}"><Track x:Name="PART_Track" IsDirectionReversed="True"><Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False"/></Track.DecreaseRepeatButton><Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="#445368" CornerRadius="3" Margin="2"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb><Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False"/></Track.IncreaseRepeatButton></Track></Grid></ControlTemplate></Setter.Value></Setter></Style>
 </ResourceDictionary>
 """;
         Resources = (ResourceDictionary)XamlReader.Parse(ThemeMarkup(xaml));
-        if (IsBordeaux)
-        {
-            var menus = new ResourceDictionary { Source=new Uri("/Coat;component/BordeauxMenu.xaml",UriKind.Relative) };
-            Resources[typeof(MenuItem)] = menus[typeof(MenuItem)];
-        }
-        Resources[SystemColors.MenuBrushKey] = MenuBack; Resources[SystemColors.ControlBrushKey] = MenuBack; Resources[SystemColors.MenuTextBrushKey] = MenuInk;
+        Resources.MergedDictionaries.Add(new ResourceDictionary { Source=new Uri("/Coat;component/EditorMenu.xaml",UriKind.Relative) });
+        foreach (string key in new[] { "MenuPopupBackground", "MenuPopupText", "MenuPopupBorder", "MenuItemHover", "MenuBarHover", "MenuFocus" })
+            Resources[key] = ThemeBrush(key);
+        Resources["ButtonHoverBorder"] = ActiveTheme.Colors!.ContainsKey("ButtonHoverBorder") ? ThemeBrush("ButtonHoverBorder") : B("#78DCC1");
+        Resources[SystemColors.MenuBrushKey] = ThemeBrush("MenuPopupBackground");
+        Resources[SystemColors.MenuTextBrushKey] = ThemeBrush("MenuPopupText");
+        Resources[SystemColors.ControlBrushKey] = MenuBack;
     }
     private static readonly ImageSource OfficialLogo = LoadOfficialLogo();
     private static readonly ImageSource HeaderLogo = LoadHeaderLogo();
@@ -251,7 +261,7 @@ public partial class MainWindow : Window
         return cropped;
     }
     private MenuItem Menu(string title) => new() { Header = title, Background = MenuBack, Foreground = MenuInk };
-    private static MenuItem DropDownItem(string title) => new() { Header = title, Background = Brushes.White, Foreground = Brushes.Black };
+    private static MenuItem DropDownItem(string title) => new() { Header = title };
     private void Add(MenuItem parent, string title, string shortcut, Action action)
     { var feature = RegisterFeature(title, action, menu: true); var item = DropDownItem(title); item.InputGestureText = shortcut; if (feature != null) featureMenus[item] = feature; item.Click += (_, _) => action(); parent.Items.Add(item); var original = ParseHint(shortcut); if (original != null) { shortcutMenus.Add((item, original)); item.InputGestureText = CurrentHint(original); } }
     private Button Button(string text, Action action, string? shortcutId = null)
@@ -263,37 +273,16 @@ public partial class MainWindow : Window
         ApplyCommandIcon(button, text);
         return button;
     }
-    private void AddTool(DockPanel bar, EditorTool tool, string title)
+    public void SetTool(EditorTool tool)
     {
-        string shortcutId = tool switch
-        {
-            EditorTool.Select => "Sélection",
-            EditorTool.Draw => "Dessin",
-            EditorTool.Erase => "Gomme",
-            EditorTool.Paint => "Coloriage",
-            EditorTool.Shapes => "Shapes",
-            EditorTool.Annotation => "Annotations",
-            EditorTool.Dimension => "Cote",
-            EditorTool.Token => "Jeton",
-            EditorTool.Mirror => "Miroir",
-            _ => throw new ArgumentOutOfRangeException(nameof(tool))
-        };
-        var button = Button("", () => SetTool(Canvas.Tool == tool ? EditorTool.None : tool), shortcutId);
-        var (path, description) = ToolDesign(tool);
-        IconButton(button, title, path, L.T(description));
-        toolButtons[tool] = button;
-        bar.Children.Add(button);
+        if (tool == EditorTool.Modifiers) ShowInspectorPage(InspectorPage.Modifiers);
+        else ActivateTool(tool, tool == EditorTool.None ? InspectorPage.Plan : InspectorPage.Selection);
     }
-    public void SetTool(EditorTool tool) => ActivateTool(tool,
-        tool == EditorTool.None ? InspectorPage.Plan : tool == EditorTool.Modifiers ? InspectorPage.Modifiers : InspectorPage.Selection);
     private void UpdateToolButtons()
     {
-        foreach (var (tool,button) in toolButtons)
-        {
-            bool active = tool == Canvas.Tool;
-            SetActive(button, active);
-            button.Background = ToolbarSurface(active ? "#304E48" : "#263241");
-        }
+        UpdateToolbarButtons(toolButtons, Canvas.Tool==EditorTool.Select && SharedBrushPane is {} pane && pane.ActiveTool is EditorTool.Clip3D or EditorTool.Shear3D or EditorTool.Sweep3D or EditorTool.Patch3D ? pane.ActiveTool : Canvas.Tool);
+        UpdateToolbarButtons(projectToolButtons, projectPane?.ActiveTool ?? EditorTool.None);
+        UpdateSelectionCommands();
     }
     private Brush ToolbarSurface(string color) => Shortcuts.AnimatedMenus
         ? EditorCanvas.Brush("#DF" + ChromeColor(color)[1..]) : B(color);
@@ -301,24 +290,16 @@ public partial class MainWindow : Window
     { inspector.Children.Add(new TextBlock { Text = title, FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = B("#8596AB"), Margin = new Thickness(0, 0, 0, 6) }); }
     private void Description(string text)
     { inspector.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = B("#96A7BC"), LineHeight = 19, Margin = new Thickness(0, 0, 0, 6) }); }
-    private readonly List<string> inspectorHints = new();
-    private Button? inspectorHelp;
-    private void InspectorTitle(string title)
-    {
-        var row = new DockPanel { Margin = new Thickness(0, 0, 0, 7) };
-        inspectorHelp = Button("?", () => AppDialog.Show(this, string.Join("\n\n", inspectorHints), title, MessageBoxButton.OK, MessageBoxImage.Information));
-        inspectorHelp.Width = 24; inspectorHelp.Height = 24; inspectorHelp.Padding = new Thickness(0); inspectorHelp.Visibility = Visibility.Collapsed;
-        System.Windows.Automation.AutomationProperties.SetName(inspectorHelp, L.T("Aide"));
-        DockPanel.SetDock(inspectorHelp, Dock.Right); row.Children.Add(inspectorHelp);
-        row.Children.Add(new TextBlock { Text = title, FontSize = 18, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-        inspector.Children.Add(row);
-    }
+    private void InspectorTitle(string title) => inspector.Children.Add(new TextBlock { Text = title,
+        FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
+
     private void ToolHint(string text)
     {
-        text = text.Trim(); if (!inspectorHints.Contains(text)) inspectorHints.Add(text);
-        if (inspectorHelp == null) return;
-        inspectorHelp.Visibility = Visibility.Visible;
-        inspectorHelp.ToolTip = new TextBlock { Text = string.Join("\n\n", inspectorHints), TextWrapping = TextWrapping.Wrap, MaxWidth = 340 };
+        if (buildingInspector is not { } panel) return;
+        text = text.Trim();
+        if (!panel.Hints.Contains(text)) panel.Hints.Add(text);
+        panel.Help.Visibility = Visibility.Visible;
+        panel.Help.ToolTip = new TextBlock { Text = string.Join("\n\n", panel.Hints), TextWrapping = TextWrapping.Wrap, MaxWidth = 340 };
     }
     private void Divider() { inspector.Children.Add(new Border { Height = 1, Background = B("#303D4C"), Margin = new Thickness(0, 7, 0, 8) }); }
     private TextBox Field(string title, string value, bool numeric = true)
@@ -348,24 +329,66 @@ public partial class MainWindow : Window
     }
     public void UpdateInspector()
     {
-        CloseColorPicker(false); confirmations.Clear(); inspectorCommands.Clear(); inspector.Children.Clear(); inspectorHints.Clear(); inspectorHelp = null;
+        CloseColorPicker(false);
+        projectPane?.EndUvPreview();
+        projectPane?.CancelArchEdit();
+        confirmations.Clear();
+        inspectorCommands.Clear();
         UpdateContextBar();
+        UpdateCameraButtons();
         rts?.RefreshCommands();
-        foreach (var (page, button) in inspectorTabs) SetActive(button, inspectorPage == page);
-        foreach (var (mode, button) in selectionModeButtons)
+        try
         {
-            bool active = Canvas.Tool == EditorTool.Select && Canvas.Mode == mode;
-            SetActive(button, active);
-            button.Background = ToolbarSurface(active ? "#304E48" : "#263241");
+            if (mainInspector != null) PopulateInspector(mainInspector);
+            if (detachedInspector != null) PopulateInspector(detachedInspector);
         }
-        if (inspectorPage == InspectorPage.Modifiers) { BooleanInspector(); UpdateTitle(); return; }
+        finally
+        {
+            buildingInspector = null;
+            if (mainInspector != null) inspector = mainInspector.Body;
+        }
+        UpdateTitle();
+    }
+
+    private void PopulateInspector(InspectorPanel panel)
+    {
+        buildingInspector = panel;
+        inspector = panel.Body;
+        inspector.Children.Clear();
+        panel.Commands.Clear();
+        panel.Hints.Clear();
+        panel.Help.Visibility = Visibility.Collapsed;
+        panel.UvEditor = null;
+        panel.ScaleControls = null;
+        panel.RefreshMaterials = null;
+        panel.SyncArchSettings = null;
+        panel.SelectPage(this, inspectorPage);
+        if (inspectorPage == InspectorPage.Objects)
+        {
+            inspector.Children.Add(panel.Browser ??= new ModelBrowser(this));
+            if (!modelsLoaded) _ = RefreshModels();
+            return;
+        }
+        if (inspectorPage == InspectorPage.Face) { FaceInspector(); return; }
+        if (inspectorPage == InspectorPage.Modifiers) { ModifierInspector(); return; }
         if (inspectorPage == InspectorPage.Selection)
         {
-        string[] names = { L.T("Sélection"), L.T("Dessin de contours"), L.T("Gomme"), L.T("Coloriage"), "", L.T("Shapes"), L.T("Annotations"), L.T("Cotation"), L.T("Jetons"), L.T("Miroir") };
-        InspectorTitle(names[(int)Canvas.Tool]);
+        if (Canvas.Tool is not (EditorTool.Select or EditorTool.None)) InspectorTitle(L.T(Canvas.Tool switch
+        {
+            EditorTool.Draw => "Dessin de contours",
+            EditorTool.Erase => "Gomme",
+            EditorTool.Paint => "Coloriage",
+            EditorTool.Shapes => "Shapes",
+            EditorTool.Annotation => "Annotations",
+            EditorTool.Dimension => "Cotation",
+            EditorTool.Token => "Jetons",
+            EditorTool.Mirror => "Miroir",
+            EditorTool.Modifiers => "Modificateurs",
+            _ => "Sélection"
+        }));
         if (Canvas.Tool == EditorTool.Select)
         {
-            var across = new CheckBox { Content = L.T("Sélection sur plusieurs niveaux"), IsChecked = Canvas.SelectAcrossLevels }; across.Click += (_, _) => { Canvas.SelectAcrossLevels = across.IsChecked == true; Canvas.ClearSelection(); Canvas.InvalidateVisual(); }; inspector.Children.Add(across);
+            var across = new CheckBox { Content = L.T("Sélection sur plusieurs niveaux"), IsChecked = Canvas.SelectAcrossLevels }; across.Click += (_, _) => { Canvas.SelectAcrossLevels = across.IsChecked == true; Canvas.ClearSelection(); UpdateInspector(); Canvas.InvalidateVisual(); }; inspector.Children.Add(across);
             var dimensionEdges = Canvas.SelectionEdges();
             var dimensions = Document.Edges.Where(e => dimensionEdges.Contains(e.Id) && e.Dimension).ToList();
             if (dimensions.Count > 0) DimensionControls(dimensions, false);
@@ -389,7 +412,13 @@ public partial class MainWindow : Window
                 if (Canvas.SelectedFaces.Count > 0) Description(L.F($"Surface : {Document.Faces().Where(f => Canvas.SelectedFaces.Contains(f.Key)).Sum(f => f.Area):0.##} u²"));
 
             }
-            else if (Canvas.SelectedAnnotations.Count == 0) Description(L.T("Aucune sélection"));
+            else if (SelectedArch() is { } arch) ArchInspector(arch);
+            else if (Canvas.SelectedBrushes.Count > 0) Description(L.T("Brushes sélectionnés") + " · " + Canvas.SelectedBrushes.Count);
+            else if (Canvas.SelectedAnnotations.Count == 0)
+            {
+                if (Canvas.Tool == EditorTool.Select && projectPane is { ConstructionMode: true, CreationShape: BrushCreation.Arch }) ArchCreationInspector();
+                else Description(L.T("Aucune sélection"));
+            }
             if (Canvas.SelectedAnnotations.Count > 0 && Canvas.SelectedAnnotation == null) Description(L.F($"{Canvas.SelectedAnnotations.Count} textes et jetons sélectionnés"));
             FoldSection("groups", L.T("GROUPES"), () =>
             {
@@ -399,17 +428,20 @@ public partial class MainWindow : Window
                 System.Windows.Automation.AutomationProperties.SetItemStatus(ignoreGroups,L.T(Canvas.GroupsIgnored ? "Activé" : "Désactivé"));
                 SetActive(ignoreGroups, Canvas.GroupsIgnored);
                 ignoreGroups.Margin = new Thickness(0,0,0,10); inspector.Children.Add(ignoreGroups);
-                if (ids.Count > 0)
+                bool groupable = ids.Count > 0 || Canvas.SelectedBrushes.Count > 0;
+                var group = Button(L.T("Grouper"), GroupSelection, "Grouper");
+                var ungroup = Button(L.T("Dissocier"), UngroupSelection, "Dissocier");
+                group.IsEnabled = groupable;
+                ungroup.IsEnabled = false;
+                if (groupable)
                 {
-                    var groups = Document.MatchingGroups(Canvas.SelectedVertices, Canvas.SelectionEdges());
+                    var groups = Document.MatchingGroups(Canvas.SelectedVertices, Canvas.SelectionEdges()).Union(Document.Groups.Where(g=>g.BrushIds.Any(Canvas.SelectedBrushes.Contains))).ToList();
                     if (groups.Count > 0) Description(string.Join(" · ", groups.Select(g => g.Name)));
                     else ToolHint(L.T("Sélectionnez plusieurs éléments puis regroupez-les pour les manipuler ensemble."));
                     if (groups.Count == 1) GroupNameControls(groups[0]);
-                    var actions = new WrapPanel();
-                    actions.Children.Add(Button(L.T("Grouper"), GroupSelection, "Grouper"));
-                    if (groups.Count > 0) { var ungroup = Button(L.T("Dissocier"), UngroupSelection, "Dissocier"); ungroup.Margin = new Thickness(6, 0, 0, 0); actions.Children.Add(ungroup); }
-                    inspector.Children.Add(actions);
+                    ungroup.IsEnabled = groups.Count > 0;
                 }
+                inspector.Children.Add(new WrapPanel { Children = { group, ungroup } });
             }, initiallyOpen: true);
         }
         else if (Canvas.Tool == EditorTool.Mirror) MirrorInspector();
@@ -431,7 +463,7 @@ public partial class MainWindow : Window
             ToolHint(L.T("Échap annule la forme en cours. Une forme complète s’annule en une seule étape avec Ctrl+Z."));
         }
         else if (Canvas.Tool == EditorTool.Erase) ToolHint(L.T("Cliquez sur une arête pour la supprimer, ou à l’intérieur d’une zone pour effacer son remplissage. Ctrl+Z annule l’opération."));
-        else
+        else if (Canvas.Tool == EditorTool.Paint)
         {
             ModeButtons(new[] { L.T("Remplir une zone"), L.T("Colorer les lignes") }, Canvas.PaintLines ? 1 : 0, i => { Canvas.PaintLines = i == 1; UpdateInspector(); });
             ToolHint(Canvas.PaintLines ? L.T("Cliquez sur une arête pour lui appliquer la couleur.") : L.T("Cliquez dans un contour fermé pour remplir la zone."));
@@ -440,13 +472,19 @@ public partial class MainWindow : Window
             inspector.Children.Add(palette);
             var wheel = ColorButton(() => Canvas.PaintColor, color => { Canvas.PaintColor = color; palette.Refresh(); });
             wheel.Margin = new Thickness(0, 0, 0, 10); inspector.Children.Add(wheel);
-            if (Canvas.SelectionPoints().Count > 0)
+            var apply = Button(L.T("Colorer la sélection"), () => Mutate(() =>
             {
-                var apply = Button(L.T("Colorer la sélection"), () => Mutate(() => { if (Canvas.PaintLines) foreach (var e in Document.Edges.Where(e => Canvas.SelectedEdges.Contains(e.Id))) { e.Color = Canvas.PaintColor; e.Style = Canvas.PaintLineStyle; } else foreach (var f in Canvas.SelectedFaces) { Canvas.PaintFace(f); } })); apply.Margin = new Thickness(0, 8, 0, 0); inspector.Children.Add(apply);
-            }
+                if (Canvas.PaintLines)
+                    foreach (var e in Document.Edges.Where(e => Canvas.SelectedEdges.Contains(e.Id)))
+                        { e.Color = Canvas.PaintColor; e.Style = Canvas.PaintLineStyle; }
+                else foreach (var f in Canvas.SelectedFaces) Canvas.PaintFace(f);
+            }));
+            apply.IsEnabled = Canvas.PaintLines ? Canvas.SelectedEdges.Count > 0 : Canvas.SelectedFaces.Count > 0;
+            apply.Margin = new Thickness(0, 8, 0, 0);
+            inspector.Children.Add(apply);
             FoldSection("map", L.T("EXPORT .MAP"), WallColorControls);
         }
-        UpdateTitle(); return;
+        return;
         }
         UpdateLevels();
         inspector.Children.Add(levelsPanel);
@@ -464,7 +502,6 @@ public partial class MainWindow : Window
             ToolHint(L.T("Superposez votre plan à une esquisse, une carte ou une capture de niveau.")); inspector.Children.Add(Button(L.T("＋  Importer une image"), ImportImage, "Importer une image")); ToolHint(L.T("\nPNG, JPG, BMP · image intégrée au projet"));
         }
         ToolHint(L.T("Molette   Zoom\nClic milieu / droit   Déplacer la vue\nEspace + glisser   Déplacer la vue\nFlèches   Déplacer la vue\n1–0   Changer le pas de grille\nA   Cadrer le plan\nCtrl+S   Enregistrer   ·   Ctrl+Z   Annuler"));
-        UpdateTitle();
     }
     private void UpdateLevels()
     {
@@ -523,19 +560,19 @@ public partial class MainWindow : Window
     }
     public void MoveSelection(double x, double y)
     {
-        if ((Canvas.SelectionPoints().Count + Canvas.SelectedAnnotations.Count == 0) || (x == 0 && y == 0)) return;
+        if ((Canvas.SelectionPoints().Count + Canvas.SelectedAnnotations.Count + Canvas.SelectedBrushes.Count == 0) || (x == 0 && y == 0)) return;
         var origin = Canvas.CaptureMoveFeedback();
         if (TransformSelection(p => p + new V2(x, y))) Canvas.FinishMoveFeedback(origin);
     }
     public void GroupSelection()
     {
         Canvas.CancelGesture();
-        if (Canvas.SelectionPoints().Count == 0) { Notify(L.T("Sélectionnez les éléments à grouper.")); return; }
-        Mutate(() => { Document.GroupSelection(Canvas.SelectedVertices, Canvas.SelectionEdges()); Canvas.ExpandGroups(); }); Canvas.Focus();
+        if (Canvas.SelectionPoints().Count + Canvas.SelectedBrushes.Count == 0) { Notify(L.T("Sélectionnez les éléments à grouper.")); return; }
+        Mutate(() => { Document.GroupSelection(Canvas.SelectedVertices, Canvas.SelectionEdges(),Canvas.SelectedBrushes); Canvas.ExpandGroups(); }); Canvas.Focus();
     }
     public void UngroupSelection()
     {
-        Canvas.CancelGesture(); var groups = Document.MatchingGroups(Canvas.SelectedVertices, Canvas.SelectionEdges());
+        Canvas.CancelGesture(); var groups = Document.MatchingGroups(Canvas.SelectedVertices, Canvas.SelectionEdges()).Union(Document.Groups.Where(g=>g.BrushIds.Any(Canvas.SelectedBrushes.Contains))).ToList();
         if (groups.Count == 0) return;
         Mutate(() => Document.Groups.RemoveAll(g => groups.Contains(g))); Canvas.Focus();
     }
@@ -560,6 +597,12 @@ public partial class MainWindow : Window
     {
         if (rts?.CancelPing() == true) return;
         Canvas.CancelGesture(); Canvas.ClearSelection();
+        if (projectPane is { } pane)
+        {
+            pane.ActiveTool = EditorTool.Select;
+            pane.SetConstructionMode();
+            Canvas.Transform = TransformKind.Translation;
+        }
         SetTool(EditorTool.Select);
     }
     private static string F(double n) => n.ToString("0.###", CultureInfo.InvariantCulture);
@@ -573,9 +616,11 @@ public partial class MainWindow : Window
         CloseColorPicker(false);
         Canvas.Anchor = null;
         var before = PlanSnapshot.Capture(Document);
-        int objects = Document.Annotations.Count + Document.Edges.Count + Document.Vertices.Count;
+        int objects = Document.Annotations.Count + Document.Edges.Count + Document.Vertices.Count + Document.Brushes.Count + Document.Patches.Count;
         action();
-        Commit(before, createsFaces, createsObjects && Document.Annotations.Count + Document.Edges.Count + Document.Vertices.Count > objects);
+        if(Document.Patches.Count>0 || Document.Quake3Format)Document.Version=8;
+        else if (Document.Brushes.Count>0 || Document.MaterialImages.Count>0) Document.Version=7;
+        Commit(before, createsFaces, createsObjects && Document.Annotations.Count + Document.Edges.Count + Document.Vertices.Count + Document.Brushes.Count + Document.Patches.Count > objects);
     }
     public void Commit(string before, bool createsFaces = false, bool createdObject = false) =>
         Commit(PlanSnapshot.Capture(Plan.Parse(before)), createsFaces, createdObject);
@@ -583,12 +628,14 @@ public partial class MainWindow : Window
     internal void Commit(PlanSnapshot before, bool createsFaces = false, bool createdObject = false)
     {
         CloseColorPicker(false);
-        bool changed = before != PlanSnapshot.Capture(Document);
+        var after = PlanSnapshot.Capture(Document);
+        bool changed = before != after;
         int previousFaces = Canvas.ClosedFaceCount;
-        if (changed) History.Push(before);
+        if (changed) { History.Push(before); projectPane?.DiscardBrushPreview(); }
         Canvas.RefreshGeometry();
         if (changed)
         {
+            unreal?.Publish(after);
             rts?.InvalidateMapGeometry();
             if (Progress.CreationXp < 20 && (createdObject || (createsFaces && Canvas.ClosedFaceCount > previousFaces)))
                 ApplyProgress(Progress with { CreationXp = Progress.CreationXp + 1 });
@@ -603,7 +650,7 @@ public partial class MainWindow : Window
         if (focusMenu != null) focusMenu.IsChecked = focused;
         statusLeft.Text = rts?.PendingPing != null ? L.T("Cliquez dans le plan ou la minicarte.") + " · " + L.T("Échap annule la pose")
             : focused ? L.T("Mode Focus") : L.T("Édition → Préférences : raccourcis clavier");
-        statusRight.Text = (p != null ? L.F($"X {p.Value.X:0.##}   Y {p.Value.Y:0.##}     |     ") : "") + L.F($"Niveau {Document.ActiveLevel}     |     Pas {Document.Grid} u     |     {Canvas.Zoom * 100:0}%");
+        statusRight.Text = (p != null ? $"{Canvas.PlanAxes.HorizontalName} {p.Value.X:0.##}   {Canvas.PlanAxes.VerticalName} {p.Value.Y:0.##}     |     " : "") + L.F($"Niveau {Document.ActiveLevel}     |     Pas {Document.Grid} u     |     {Canvas.Zoom * 100:0}%");
     }
     public void Notify(string text) { statusLeft.Text = text; }
     private void SetGrid(int step)
@@ -613,21 +660,26 @@ public partial class MainWindow : Window
         Canvas.InvalidateVisual();
         UpdateInspector();
         UpdateStatus();
+        ObserveStandalonePerspective();
     }
 
     private void SyncGridControl()
     {
         updating = true;
         gridChoice.SelectedIndex = Array.IndexOf(steps, Document.Grid);
+        if (projectGridChoice != null) projectGridChoice.SelectedIndex = gridChoice.SelectedIndex;
         updating = false;
     }
     public void Undo() { Canvas.CancelGesture(); var p = History.Undo(Document); if (p != null) ReplaceFromHistory(p); }
     public void Redo() { Canvas.CancelGesture(); var p = History.Redo(Document); if (p != null) ReplaceFromHistory(p); }
     private void ReplaceFromHistory(Plan p)
     {
+        projectPane?.DiscardBrushPreview();
         Canvas.Feedback.Clear();
         p.Progression = Document.Progression;
+        p.UnrealSceneId = Document.UnrealSceneId;
         Document = p;
+        unreal?.Publish(PlanSnapshot.Capture(p));
         Canvas.ClearSelection(); Canvas.RefreshGeometry(); SetGrid(p.Grid);
         rts?.InvalidateMapGeometry();
     }
@@ -670,8 +722,16 @@ public partial class MainWindow : Window
             return;
         }
         var binding = new Shortcut(key, modifiers);
-        var command = ShortcutSettings.Actions.FirstOrDefault(a => !a.IsView3D && Shortcuts.Bindings.GetValueOrDefault(a.Label) == binding);
+        foreach (var (name, direction) in new[] { ("Augmenter le pas de grille", 1), ("Réduire le pas de grille", -1) })
+        {
+            if (Shortcuts.Bindings.GetValueOrDefault(name) != binding) continue;
+            ChangeGridStep(direction);
+            e.Handled = true;
+            return;
+        }
+        var command = ShortcutSettings.Actions.FirstOrDefault(a => a.IsGeneral && Shortcuts.Bindings.GetValueOrDefault(a.Label) == binding);
         if (command?.Label == ShortcutSettings.FocusAction && UsesDefaultFocusShortcut) return;
+        if (command?.Label == ShortcutSettings.CycleClipAction) return; // Handled in the clip tool's viewport.
         if (command == null && key == Key.Divide && modifiers == ModifierKeys.None && UsesDefaultFocusShortcut)
         { if (!e.IsRepeat) Canvas.ToggleSelectionFocus(); e.Handled = true; return; }
         if (command != null && (command.Command.Key == Key.None || command.Label == "Confirmer")) { if (!e.IsRepeat) ExecuteFeature(command.Label); e.Handled = true; return; }
@@ -739,9 +799,14 @@ public partial class MainWindow : Window
     private void New() { Canvas.CancelGesture(); if (!CheckSave()) return; LoadDocument(new Plan(), ""); }
     private void Open()
     {
-        var dlg = new OpenFileDialog { Filter = L.T("Plan Coat (*.coat)|*.coat"), Title = L.T("Ouvrir un plan") };
+        var dlg = new OpenFileDialog
+        {
+            Filter = L.T("Plans et cartes (*.coat;*.map)|*.coat;*.map|Plan Coat (*.coat)|*.coat|Carte .map (*.map)|*.map"),
+            Title = L.T("Ouvrir un plan")
+        };
         if (dlg.ShowDialog(this) == true) OpenPath(dlg.FileName);
     }
+    private static bool IsMapPath(string path) => string.Equals(Path.GetExtension(path), ".map", StringComparison.OrdinalIgnoreCase);
     public void OpenPath(string path)
     {
         try
@@ -758,37 +823,64 @@ public partial class MainWindow : Window
             info.Refresh();
             version = (info.Length, info.LastWriteTimeUtc);
             if (version.Length > 70 * 1024 * 1024) throw new InvalidDataException(L.T("Ce plan dépasse la limite de 70 Mo."));
-            var plan = Plan.Parse(File.ReadAllText(path));
+            string contents = File.ReadAllText(path);
+            var imported = IsMapPath(path) ? MapImporter.Read(contents) : null;
+            var plan = imported?.Plan ?? Plan.Parse(contents);
             var image = Canvas.ReadReference(plan.Background?.Data);
             LoadDocument(plan, path, image);
             openFileVersion = version;
             RememberRecent(path);
+            if (imported != null)
+            {
+                if (imported.InvalidBrushes > 0) incompleteMap = path;
+                Canvas.FramePoints(plan.Brushes.SelectMany(brush => brush.Corners).Select(p => p.XY)
+                    .Concat(plan.Patches.SelectMany(patch => patch.Points).Select(p => p.Position.XY)).ToArray());
+                string summary = L.F($"Carte ouverte — {plan.Brushes.Count} brushes, {plan.Patches.Count} patches.");
+                if (imported.InvalidBrushes > 0)
+                    summary += " " + L.F($"{imported.InvalidBrushes} brushes invalides ignorés, à partir de la ligne {imported.FirstInvalidLine}.");
+                Notify(summary);
+            }
         }
-        catch (Exception ex) { Error(L.T("Impossible d’ouvrir le plan"), ex); }
+        catch (Exception ex)
+        {
+            if (TestMode) throw;
+            Error(L.T("Impossible d’ouvrir le plan"), ex);
+        }
     }
     public void LoadDocument(Plan plan, string path) => LoadDocument(plan, path, Canvas.ReadReference(plan.Background?.Data));
 
     private void LoadDocument(Plan plan, string path, BitmapImage? image)
     {
+        StopUnreal();
         Canvas.Feedback.Clear();
         Canvas.CancelGesture();
         CloseColorPicker(false);
         Canvas.ClearSelectionFocus(restoreView: false);
         Canvas.ResetGroupSelectionMode();
         Document = plan;
+        incompleteMap = null;
         file = path;
         openFileVersion = null;
         saved = PlanSnapshot.Capture(plan);
         History.Clear();
         Canvas.ClearSelection();
+        Canvas.ResetPlanAxis();
         Canvas.Center = new V2(plan.ViewX, plan.ViewY);
         Canvas.Zoom = plan.Zoom;
         RestoreView();
         Canvas.RefreshGeometry(image);
+        projectPane?.ResetProjectCamera();
         SyncGridControl();
         rts?.ResetProject();
-        UpdateInspector();
-        UpdateStatus();
+        Canvas.Transform = TransformKind.Translation;
+        ActivateTool(EditorTool.Select, InspectorPage.Plan);
+        if (dualLayout == DualLayout.Perspective) FocusMainViewport();
+    }
+
+    private void FocusMainViewport()
+    {
+        if (dualLayout == DualLayout.Perspective) projectPane?.Focus();
+        else Canvas.Focus();
     }
 
     private void RememberFileVersion()
@@ -808,13 +900,27 @@ public partial class MainWindow : Window
     public bool Save(bool saveAs = false)
     {
         Canvas.CancelGesture(); string path = file;
-        if (saveAs || string.IsNullOrEmpty(path))
+        if (saveAs || string.IsNullOrEmpty(path) || string.Equals(path, incompleteMap, StringComparison.OrdinalIgnoreCase))
         {
-            var dlg = new SaveFileDialog { Filter = L.T("Plan Coat (*.coat)|*.coat"), DefaultExt = ".coat", FileName = string.IsNullOrEmpty(file) ? L.T("Sans titre.coat") : Path.GetFileName(file), Title = L.T("Enregistrer le plan") };
-            if (dlg.ShowDialog(this) != true) return false; path = dlg.FileName;
+            var dlg = new SaveFileDialog
+            {
+                Filter = L.T("Plan Coat (*.coat)|*.coat") + "|" + L.T("Carte .map (*.map)|*.map"),
+                FilterIndex = IsMapPath(path) ? 2 : 1,
+                AddExtension = true,
+                FileName = string.IsNullOrEmpty(path) ? L.T("Sans titre") : Path.GetFileNameWithoutExtension(path),
+                Title = L.T("Enregistrer le plan")
+            };
+            if (dlg.ShowDialog(this) != true) return false;
+            path = dlg.FileName;
         }
         try
         {
+            if (IsMapPath(path) && !TestMode &&
+                (Document.Vertices.Count > 0 || Document.Groups.Count > 0 || Document.Annotations.Count > 0 ||
+                 Document.Background != null || Document.MaterialImages.Count > 0 || Document.Brushes.Any(b => b.ArchId != null) || !IsMapPath(file)) &&
+                MessageBox.Show(this, L.T("Le format .map conserve la géométrie exportable et les matériaux. Pour conserver le plan 2D, les groupes, les annotations et la progression, utilisez .coat. Continuer ?"),
+                    L.T("Enregistrement .map"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                return false;
             SaveProjectTo(path);
             return true;
         }
@@ -854,6 +960,11 @@ public partial class MainWindow : Window
         try
         {
             Canvas.Exporting = true; Canvas.ExportGuides = true; Canvas.InvalidateVisual(); UpdateLayout(); Canvas.UpdateLayout();
+            if (dualLayout == DualLayout.Perspective && viewArea is { ActualWidth: > 0, ActualHeight: > 0 } area)
+            {
+                Canvas.Measure(area.RenderSize);
+                Canvas.Arrange(new Rect(area.RenderSize));
+            }
             SaveVisual(Canvas, path, 2);
         }
         finally { Canvas.Exporting = exporting; Canvas.ExportGuides = guides; Canvas.InvalidateVisual(); UpdateStatus(); }

@@ -33,6 +33,11 @@ internal sealed partial class RtsHud : Grid
     private readonly ProgressGauge gauge;
     private readonly TextBlock reward;
     private readonly StackPanel commandBar;
+    private readonly StackPanel mapPanel;
+    internal void SetPlanOverlays(bool visible)
+    {
+        mapPanel.Visibility = scenePings.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+    }
     private readonly Grid mapArea;
     private readonly Button mapToggle;
     private readonly Button duplicate, layers, focus, confirm, fit;
@@ -41,6 +46,7 @@ internal sealed partial class RtsHud : Grid
     private (V2 Center, double Zoom, Size Size, (int, bool, bool, object?) Visibility)? cameraState;
     internal bool IsMapCollapsed { get; private set; }
     internal FrameworkElement GaugeElement => gauge;
+    internal FrameworkElement ProgressOverlay { get; }
 
     internal RtsHud(MainWindow host, bool collapsed)
     {
@@ -51,7 +57,7 @@ internal sealed partial class RtsHud : Grid
         InitializePings();
 
         Map = new Minimap(this) { VerticalAlignment = VerticalAlignment.Top };
-        var mapPanel = new StackPanel
+        mapPanel = new StackPanel
         {
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
             Margin = new Thickness(30, 0, 0, 84)
@@ -74,22 +80,27 @@ internal sealed partial class RtsHud : Grid
         SetMapCollapsed(collapsed);
         SizeChanged += (_, _) => ObserveCamera();
 
-        var center = new StackPanel
+        var progression = new StackPanel
         {
             Width = 182, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(0, 0, 0, 12)
+            Margin = new Thickness(0, 0, 0, 44)
         };
-        Children.Add(center);
+        ProgressOverlay = progression;
+        Panel.SetZIndex(progression, 1);
         reward = new TextBlock
         {
             Height = 26, Foreground = EditorCanvas.Brush("#D8FFAC"), FontWeight = FontWeights.Bold, Opacity = 0,
             HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false
         };
-        center.Children.Add(reward);
+        progression.Children.Add(reward);
         gauge = new ProgressGauge(host) { Height = 38 };
-        center.Children.Add(gauge);
-        commandBar = new StackPanel { Height = 32, Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        center.Children.Add(commandBar);
+        progression.Children.Add(gauge);
+        commandBar = new StackPanel
+        {
+            Height = 32, Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 12)
+        };
+        Children.Add(commandBar);
         duplicate = HudButton("▣", "Dupliquer", (_, _) => Host.Duplicate());
         layers = HudButton("≡", "Déplacer vers un niveau", (sender, _) => Host.ShowLevelCommands((FrameworkElement)sender));
         focus = HudButton("◎", "Mode Focus", (_, _) => Host.Canvas.ToggleSelectionFocus());
