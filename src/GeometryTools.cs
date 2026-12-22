@@ -9,16 +9,6 @@ public partial class MainWindow
 {
     private bool mirrorHorizontal, mirrorCopy;
     private double? mirrorAxis;
-    private enum BooleanPick { Target, Operand, Rectangle }
-    private BooleanPick booleanPick;
-    private GeometryCombineMode booleanOperation = GeometryCombineMode.Exclude;
-    private Plan? booleanDocument;
-    private int booleanLevel;
-    private string? booleanTarget, booleanOperand;
-    private V2? cutterStart;
-    private List<V2>? booleanCutter;
-    private BooleanRegions? booleanPreview;
-
     private double MirrorCoordinate => mirrorAxis ?? (mirrorHorizontal ? Canvas.SelectionCenter.Y : Canvas.SelectionCenter.X);
 
     internal void PickMirrorAxis(V2 point)
@@ -47,12 +37,12 @@ public partial class MainWindow
         V2 Reflect(V2 p) => horizontal ? new(p.X, 2 * coordinate - p.Y) : new(2 * coordinate - p.X, p.Y);
         GradientFill ReflectGradient(GradientFill g) => g with { Angle = (horizontal ? -g.Angle : 180 - g.Angle) % 360 };
         var positions = Canvas.SelectionPoints().Select(id => Document.Get(id).P)
-            .Concat(Document.Annotations.Where(n => Canvas.SelectedAnnotations.Contains(n.Id)).Select(n => n.Position)).ToArray();
+            .Concat(Document.Annotations.Where(n => Canvas.SelectedAnnotations.Contains(n.Id)).Select(n => n.Position)).Concat(Canvas.SelectedSolids.SelectMany(b=>b.Corners.Select(p=>p.XY))).ToArray();
         if (positions.Length == 0) { Notify(L.T("Sélectionnez les éléments du miroir.")); return false; }
         if (positions.Any(p => !SelectionTransform.Valid(Reflect(p)))) { Notify(L.T("La transformation dépasse les limites du plan.")); return false; }
         if (!copy)
         {
-            TransformSelection(Reflect, gradientTransform: ReflectGradient);
+            TransformSelection(Reflect, gradientTransform: ReflectGradient, lockTexture: true);
             return true;
         }
 
@@ -76,7 +66,11 @@ public partial class MainWindow
             }
             foreach (var key in fragment.Gradients.Keys.ToArray()) fragment.Gradients[key] = ReflectGradient(fragment.Gradients[key]);
             CopyFaceStyles(fragment, Document, vertices, edges.Keys.ToHashSet());
-            CopyFragmentGroups(fragment, Document, vertices, edges);
+            var brushIds = fragment.Brushes.ToDictionary(b => b.Id, b => Guid.NewGuid().ToString("N"));
+            var mirrored = fragment.Brushes.ToDictionary(b => b.Id, b => EditorCanvas.PlanTransform(b, Reflect) with
+            { Id = brushIds[b.Id], ArchId = b.ArchId is { } id ? brushIds[id] : null });
+            Document.Brushes.AddRange(mirrored.Values);
+            CopyFragmentGroups(fragment, Document, vertices, edges, mirrored.ToDictionary(p=>p.Key,p=>p.Value.Id));
             foreach (var note in fragment.Annotations)
                 Document.Annotations.Add(CloneNote(note, Document.NextId++, Reflect(note.Position) - note.Position, note.Level));
             Document.Normalize();
@@ -85,108 +79,50 @@ public partial class MainWindow
         return true;
     }
 
-    private void CancelBooleanPick()
+    internal void RefreshModifierSelection() { if (inspectorPage == InspectorPage.Modifiers) UpdateInspector(); }
+    private int modifierMirrorAxis;
+    private void ModifierInspector()
     {
-        booleanDocument = null;
-        booleanTarget = booleanOperand = null;
-        cutterStart = null;
-        booleanCutter = null;
-        booleanPreview = null;
-        booleanPick = BooleanPick.Target;
-    }
-
-    private void BooleanInspector()
-    {
-        if (booleanDocument != Document || booleanLevel != Document.ActiveLevel)
+        const string help = "Soustrayez le brush sélectionné de tous les brushes qu’il traverse.";
+        var button = Button(L.T("Différence"), () => EnsureBrushPane().SubtractSelectedBrush());
+        button.IsEnabled = CanUseBrushCutter;
+        button.ToolTip = L.T(help);
+        System.Windows.Automation.AutomationProperties.SetName(button, L.T("Différence"));
+        System.Windows.Automation.AutomationProperties.SetHelpText(button, L.T(help));
+        inspector.Children.Add(button);
+        Divider();
+        Heading(L.T("Miroir"));
+        var row = new DockPanel();
+        var axis = new ComboBox { ItemsSource = new[] { "X", "Y", "Z" }, SelectedIndex = modifierMirrorAxis, Width = 62,
+            Margin = new Thickness(0, 0, 6, 0) };
+        System.Windows.Automation.AutomationProperties.SetName(axis, L.T("Axe du miroir"));
+        axis.SelectionChanged += (_, _) => { if (axis.SelectedIndex >= 0 && axis.SelectedIndex != modifierMirrorAxis)
+            { modifierMirrorAxis = axis.SelectedIndex; UpdateInspector(); } };
+        row.Children.Add(axis);
+        bool hasBrush = Canvas.SelectedBrushes.Count > 0 || Canvas.SelectedFaces.Any(Document.Fills.ContainsKey);
+        bool planarOnly = Canvas.SelectedAnnotations.Count > 0 || Canvas.SelectedVertices.Count > 0 || Canvas.SelectedEdges.Count > 0 ||
+            Canvas.SelectedFaces.Any(key => !Document.Fills.ContainsKey(key));
+        var apply = Button(L.T("Appliquer"), () =>
         {
-            CancelBooleanPick();
-            booleanDocument = Document;
-            booleanLevel = Document.ActiveLevel;
-        }
-        InspectorTitle(L.T("Booléen"));
-        GeometryCombineMode[] operations = { GeometryCombineMode.Union, GeometryCombineMode.Exclude, GeometryCombineMode.Intersect };
-        var operation = new ComboBox { ItemsSource = new[] { L.T("Union"), L.T("Différence"), L.T("Intersection") }, SelectedIndex = Array.IndexOf(operations, booleanOperation), Margin = new Thickness(0, 4, 0, 6) };
-        System.Windows.Automation.AutomationProperties.SetName(operation, L.T("Opération booléenne"));
-        operation.SelectionChanged += (_, _) =>
-        {
-            if (operation.SelectedIndex < 0) return;
-            booleanOperation = operations[operation.SelectedIndex];
-            RefreshBoolean();
-        };
-        inspector.Children.Add(operation);
-        ToolHint(L.T("Choisissez A et B sur le niveau actif. En différence, B est retiré de A."));
-        PickButton(booleanTarget == null ? "Choisir A" : "Changer A", BooleanPick.Target);
-        PickButton(booleanOperand == null ? "Choisir B" : "Changer B", BooleanPick.Operand);
-        PickButton(booleanCutter == null ? "Tracer un rectangle B" : "Retracer le rectangle B", BooleanPick.Rectangle);
-        if (booleanPick == BooleanPick.Rectangle)
-            ToolHint(L.T(cutterStart == null ? "Cliquez sur le premier coin du rectangle B." : "Cliquez sur le coin opposé du rectangle B."));
-        if (booleanPreview is { IsEmpty: true }) ToolHint(L.T("Le résultat est vide."));
-        var apply = Button(L.T("Appliquer le booléen"), ApplyBoolean);
-        apply.IsEnabled = booleanPreview != null;
-        inspector.Children.Add(apply);
-
-        void PickButton(string label, BooleanPick pick)
-        {
-            var button = Button(L.T(label), () => { booleanPick = pick; cutterStart = null; UpdateInspector(); Canvas.Focus(); });
-            SetActive(button, booleanPick == pick);
-            button.Margin = new Thickness(0, 0, 0, 4);
-            inspector.Children.Add(button);
-        }
+            if (planarOnly && modifierMirrorAxis < 2)
+            {
+                var center = projectPane?.CustomPivot?.XY ?? Canvas.SelectionCenter;
+                ApplyMirror(modifierMirrorAxis == 1, modifierMirrorAxis == 1 ? center.Y : center.X, false);
+            }
+            else EnsureBrushPane().MirrorBrushSelection(modifierMirrorAxis);
+        });
+        apply.IsEnabled = planarOnly ? modifierMirrorAxis < 2 : hasBrush || projectPane?.HasMirrorPatches == true;
+        System.Windows.Automation.AutomationProperties.SetName(apply, L.T("Appliquer le miroir"));
+        row.Children.Add(apply); inspector.Children.Add(row);
     }
 
-    internal void PickBooleanOperand(V2 point, Func<Face?> hit)
-    {
-        if (booleanPick == BooleanPick.Rectangle)
-        {
-            var snapped = point.Snap(Document.Grid);
-            if (cutterStart is not { } start) { cutterStart = snapped; UpdateInspector(); Canvas.InvalidateVisual(); return; }
-            var contour = Shapes.Contour(ShapeKind.Rectangle, start, snapped, 4, Document.Grid);
-            if (contour.Count == 0) return;
-            booleanCutter = contour;
-            booleanOperand = null;
-            cutterStart = null;
-            booleanPick = booleanTarget == null ? BooleanPick.Target : BooleanPick.Operand;
-        }
-        else if (hit() is { } face)
-        {
-            if (booleanPick == BooleanPick.Target && face.Key != booleanOperand)
-            { booleanTarget = face.Key; booleanPick = BooleanPick.Operand; }
-            else if (booleanPick == BooleanPick.Operand && face.Key != booleanTarget)
-            { booleanOperand = face.Key; booleanCutter = null; }
-            else return;
-        }
-        else return;
-        RefreshBoolean();
-    }
+    private bool CanUseBrushCutter => Canvas.SelectedAnnotations.Count == 0 &&
+        (Canvas.SelectedBrushes.Count == 1 && Canvas.SelectedFaces.Count == 0 ||
+         Canvas.SelectedBrushes.Count == 0 && Canvas.SelectedFaces.Count > 0 &&
+         Canvas.SelectedFaces.All(Document.Fills.ContainsKey) &&
+         (Canvas.SelectedFaces.Count == 1 || projectPane?.SingleBrushSelected == true));
 
-    private BooleanRegions? BuildBoolean()
-    {
-        if (booleanTarget == null || (booleanOperand == null && booleanCutter == null) || booleanDocument != Document || booleanLevel != Document.ActiveLevel) return null;
-        var faces = Document.Faces().Where(f => f.Level == booleanLevel).ToArray();
-        var target = faces.FirstOrDefault(f => f.Key == booleanTarget);
-        var operand = faces.FirstOrDefault(f => f.Key == booleanOperand);
-        if (target == null || (operand == null && booleanCutter == null)) return null;
-        return new BooleanRegions(target, operand, booleanCutter, booleanOperation, faces, Document.Vertices.ToDictionary(v => v.Id, v => v.P));
-    }
-
-    private void RefreshBoolean()
-    {
-        booleanPreview = BuildBoolean();
-        UpdateInspector(); Canvas.InvalidateVisual();
-    }
-
-    private void ApplyBoolean()
-    {
-        var edit = BuildBoolean();
-        if (edit == null) return;
-        var result = Plan.Parse(Document.Serialize());
-        if (!edit.Apply(result)) { Notify(L.T("La transformation dépasse les limites du plan.")); return; }
-        CancelBooleanPick();
-        Mutate(() => { Document = result; Canvas.ClearSelection(); }, createsFaces: true);
-        Canvas.Focus();
-    }
-
-    internal void DrawGeometryToolGuide(DrawingContext drawing, V2 pointer)
+    internal void DrawGeometryToolGuide(DrawingContext drawing)
     {
         if (Canvas.Tool == EditorTool.Mirror)
         {
@@ -194,23 +130,6 @@ public partial class MainWindow
             var pen = new Pen(B("#78DCC1"), 1) { DashStyle = DashStyles.Dash };
             if (mirrorHorizontal) drawing.DrawLine(pen, new(0, point.Y), new(Canvas.ActualWidth, point.Y));
             else drawing.DrawLine(pen, new(point.X, 0), new(point.X, Canvas.ActualHeight));
-        }
-        if (Canvas.Tool != EditorTool.Modifiers) return;
-        if (booleanPreview is { } preview)
-        {
-            drawing.PushTransform(new MatrixTransform(Canvas.Zoom, 0, 0, Canvas.Zoom,
-                Canvas.ActualWidth / 2 - Canvas.Center.X * Canvas.Zoom, Canvas.ActualHeight / 2 + Canvas.Center.Y * Canvas.Zoom));
-            drawing.DrawGeometry(null, new Pen(B("#728196"), 1 / Canvas.Zoom) { DashStyle = DashStyles.Dot }, preview.A);
-            drawing.DrawGeometry(null, new Pen(B("#B9C7D8"), 1 / Canvas.Zoom) { DashStyle = DashStyles.Dash }, preview.B);
-            drawing.DrawGeometry(EditorCanvas.Brush("#3378DCC1"), new Pen(B("#78DCC1"), 2 / Canvas.Zoom), preview.Result);
-            drawing.Pop();
-        }
-        if (cutterStart is { } start)
-        {
-            var corner = Canvas.Screen(start);
-            drawing.DrawRectangle(null, new Pen(B("#78DCC1"), 1) { DashStyle = DashStyles.Dash },
-                new Rect(corner, Canvas.Screen(pointer.Snap(Document.Grid))));
-            drawing.DrawEllipse(B("#78DCC1"), null, corner, 4, 4);
         }
     }
 }

@@ -11,7 +11,7 @@ public partial class MainWindow
     private string? RegisterFeature(string title, Action action, bool menu = false)
     {
         var id = ShortcutSettings.FeatureLabels.FirstOrDefault(label => L.T(label) == title);
-        if (id != null) (menu ? menuCommands : inspectorCommands)[id] = action;
+        if (id != null) (menu ? menuCommands : buildingInspector?.Commands ?? inspectorCommands)[id] = action;
         return id;
     }
     internal bool ExecuteFeature(string id)
@@ -24,6 +24,7 @@ public partial class MainWindow
             case "Ping : à revoir": return ArmProjectPing(PingKind.Review);
             case "Ping : à tester": return ArmProjectPing(PingKind.Test);
             case ShortcutSettings.FocusAction: Canvas.ToggleSelectionFocus(); break;
+            case "Différence": if (CanUseBrushCutter) EnsureBrushPane().SubtractSelectedBrush(); break;
             case "Miroir": SetTool(EditorTool.Mirror); break;
             case "Modificateurs": SetTool(EditorTool.Modifiers); break;
             case "Ignorer les groupes": SetTool(EditorTool.Select); Canvas.ToggleIgnoreGroups(); break;
@@ -71,6 +72,7 @@ public partial class MainWindow
             case "Effacer la liste": ClearRecent(); break;
             default:
                 if (menuCommands.TryGetValue(id, out var menu)) menu();
+                else if (FocusedInspector?.Commands.TryGetValue(id, out var panelAction) == true) panelAction();
                 else if (inspectorCommands.TryGetValue(id, out var action)) action();
                 else { Notify(L.T("Cette action n’est pas disponible dans le contexte actuel.")); return false; }
                 break;
@@ -79,7 +81,7 @@ public partial class MainWindow
     }
     private void FocusField(string name)
     {
-        foreach (var field in Descendants<TextBox>(this))
+        foreach (var field in Descendants<TextBox>(secondScreen?.IsActive == true ? secondScreen : this))
             if (System.Windows.Automation.AutomationProperties.GetName(field) == name) { field.Focus(); field.SelectAll(); break; }
     }
     private static IEnumerable<T> Descendants<T>(DependencyObject parent) where T : DependencyObject

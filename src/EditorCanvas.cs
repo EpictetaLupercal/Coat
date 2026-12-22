@@ -9,14 +9,14 @@ using System.Windows.Threading;
 
 namespace Coat;
 
-public enum EditorTool { Select, Draw, Erase, Paint, None, Shapes, Annotation, Dimension, Token, Mirror, Modifiers }
+public enum EditorTool { Select, Draw, Erase, Paint, None, Shapes, Annotation, Dimension, Token, Mirror, Modifiers, Brush3D, Clip3D, Shear3D, Sweep3D, Patch3D }
 public enum SelectionMode { Vertex, Edge, Face }
 
 public partial class EditorCanvas : FrameworkElement
 {
     public MainWindow Host { get; }
     public Plan Plan => Host.Document;
-    public EditorTool Tool { get; set; } = EditorTool.None;
+    public EditorTool Tool { get; set; } = EditorTool.Select;
     public SelectionMode Mode { get; set; } = SelectionMode.Edge;
     public HashSet<int> SelectedVertices { get; } = new();
     public HashSet<int> SelectedEdges { get; } = new();
@@ -60,7 +60,10 @@ public partial class EditorCanvas : FrameworkElement
     private double sceneZoom = 1;
     internal int ClosedFaceCount => faces.Count;
     private static readonly Dictionary<string, SolidColorBrush> brushes = new();
-    private static readonly Brush GridMinor = Brush("#242D3A"), GridMajor = Brush("#323D4C"), Accent = Brush("#78DCC1"), Text = Brush("#99A7BA");
+    private Brush GridMinor => Host.ThemeBrush("PlanGridMinor");
+    private Brush GridMajor => Host.ThemeBrush("PlanGridMajor");
+    private Brush Accent => Host.ThemeBrush("SelectionAccent");
+    private Brush Text => Host.ThemeBrush("PlanText");
     public static SolidColorBrush Brush(string color)
     {
         if (brushes.TryGetValue(color, out var cached)) return cached;
@@ -73,6 +76,7 @@ public partial class EditorCanvas : FrameworkElement
         MouseDown += OnDown; MouseMove += OnMove; MouseUp += OnUp; MouseWheel += OnWheel;
         LostMouseCapture += (_, _) =>
         {
+            Host.SharedBrushPane?.PlanCaptureLost();
             if (IsColorSampling) CancelColorSampling();
             if (dragging || extruding || shaping) CancelGesture();
             if (panning) { SetPanning(false); InvalidateVisual(); }
@@ -97,6 +101,7 @@ public partial class EditorCanvas : FrameworkElement
     internal void RefreshGeometry(BitmapImage? preparedReference)
     {
         faces = Plan.Faces(); RebuildRenderCache();
+        SelectedBrushes.IntersectWith(Plan.Brushes.Select(b=>b.Id));
         SelectedAnnotations.IntersectWith(Plan.Annotations.Select(a => a.Id));
         if (referenceData != Plan.Background?.Data)
         {
@@ -107,6 +112,7 @@ public partial class EditorCanvas : FrameworkElement
         SelectedEdges.RemoveWhere(id => !renderEdges.ContainsKey(id));
         SelectedFaces.RemoveWhere(key => !renderFaces.ContainsKey(key));
         InvalidateVisual();
+        Host.ObserveStandalonePerspective();
     }
     internal BitmapImage? ReadReference(string? data) =>
         data == referenceData ? reference : string.IsNullOrEmpty(data) ? null : DecodeImage(data);
@@ -127,7 +133,7 @@ public partial class EditorCanvas : FrameworkElement
         Host.UpdateInspector();InvalidateVisual();Focus();
     }
     internal void ResetGroupSelectionMode(){IgnoreGroups=false;IndividualSelection=false;}
-    public void ClearSelection() { IndividualSelection = false; SelectedVertices.Clear(); SelectedEdges.Clear(); SelectedFaces.Clear(); SelectedAnnotation = null; }
+    public void ClearSelection() { IndividualSelection = false; SelectedBrushes.Clear(); SelectedVertices.Clear(); SelectedEdges.Clear(); SelectedFaces.Clear(); SelectedAnnotation = null; }
     public HashSet<int> SelectionEdges()
     {
         var edges = new HashSet<int>(SelectedEdges);
@@ -136,6 +142,7 @@ public partial class EditorCanvas : FrameworkElement
     }
     public void ExpandGroups()
     {
+        Plan.ExpandArchSelection(SelectedBrushes);
         if (GroupsIgnored) return;
         // Group membership traversal is a work queue, avoiding repeated scans of every group.
         var byVertex = new Dictionary<int, List<GeometryGroup>>(); var byEdge = new Dictionary<int, List<GeometryGroup>>();
@@ -147,12 +154,13 @@ public partial class EditorCanvas : FrameworkElement
         }
         var pending = new Queue<GeometryGroup>(); var seen = new HashSet<int>();
         void Enqueue(Dictionary<int, List<GeometryGroup>> index, IEnumerable<int> ids) { foreach (int id in ids) if (index.TryGetValue(id, out var groups)) foreach (var g in groups) if (seen.Add(g.Id)) pending.Enqueue(g); }
+        foreach(var group in Plan.Groups.Where(g=>g.BrushIds.Any(SelectedBrushes.Contains)))if(seen.Add(group.Id))pending.Enqueue(group);
         Enqueue(byVertex, SelectedVertices); Enqueue(byEdge, SelectionEdges());
         while (pending.TryDequeue(out var group))
         {
             var vertices = IsSelectionFocused ? group.VertexIds.Where(id => renderVertices.TryGetValue(id, out var vertex) && FocusIncludesVertex(vertex)) : group.VertexIds;
             var edges = IsSelectionFocused ? group.EdgeIds.Where(id => renderEdges.TryGetValue(id, out var edge) && FocusIncludesEdge(edge)) : group.EdgeIds;
-            SelectedVertices.UnionWith(vertices); SelectedEdges.UnionWith(edges);
+            SelectedBrushes.UnionWith(group.BrushIds); SelectedVertices.UnionWith(vertices); SelectedEdges.UnionWith(edges);
             Enqueue(byVertex, vertices); Enqueue(byEdge, edges);
         }
         foreach (var face in faces.Where(f => FocusIncludesFace(f) && CachedFaceEdges(f).IsSubsetOf(SelectedEdges))) SelectedFaces.Add(face.Key);
@@ -186,6 +194,7 @@ public partial class EditorCanvas : FrameworkElement
     {
         if (Tool != EditorTool.Select) return;
         ClearSelection();
+        if (!IsSelectionFocused) SelectedBrushes.UnionWith(Plan.Brushes.Where(b=>CanSelectLevel(b.Level)).Select(b=>b.Id));
         if (Mode == SelectionMode.Vertex) SelectedVertices.UnionWith(Plan.Vertices.Where(v => CanSelectLevel(v.Level) && FocusIncludesVertex(v)).Select(v => v.Id));
         else if (Mode == SelectionMode.Edge) SelectedEdges.UnionWith(Plan.Edges.Where(e => CanSelectLevel(VertexAt(e.A).Level) && FocusIncludesEdge(e)).Select(e => e.Id));
         else SelectedFaces.UnionWith(faces.Where(f => CanSelectLevel(f.Level) && FocusIncludesFace(f)).Select(f => f.Key));
@@ -194,35 +203,55 @@ public partial class EditorCanvas : FrameworkElement
         ExpandGroups(); Host.UpdateInspector(); InvalidateVisual();
         if (SelectionCount > 0) Host.PlayEditorSound(EditorSoundCue.Selection);
     }
-    private int SelectionCount => SelectedVertices.Count + SelectedEdges.Count + SelectedFaces.Count + SelectedAnnotations.Count;
+    internal bool EditableBrushLevel(int level)=>CanSelectLevel(level);
+    private int SelectionCount => SelectedBrushes.Count + SelectedVertices.Count + SelectedEdges.Count + SelectedFaces.Count + SelectedAnnotations.Count;
     public void DeleteSelection()
     {
+        var brushIds = SelectedBrushes.ToHashSet();
         var annotations = SelectedAnnotations.ToHashSet();
         var vertices = new HashSet<int>(SelectedVertices); var edges = new HashSet<int>(SelectedEdges);
         foreach (var f in faces.Where(f => SelectedFaces.Contains(f.Key)))
             for (int i = 0; i < f.Vertices.Count; i++)
             { int a = f.Vertices[i], b = f.Vertices[(i + 1) % f.Vertices.Count]; foreach (var e in Plan.Edges.Where(e => (e.A == a && e.B == b) || (e.A == b && e.B == a))) edges.Add(e.Id); }
-        if (vertices.Count + edges.Count + annotations.Count == 0) return;
-        Host.Mutate(() => { Plan.Annotations.RemoveAll(a => annotations.Contains(a.Id)); Plan.Edges.RemoveAll(e => edges.Contains(e.Id) || vertices.Contains(e.A) || vertices.Contains(e.B)); Plan.Vertices.RemoveAll(v => vertices.Contains(v.Id)); Plan.Normalize(); });
+        if (brushIds.Count + vertices.Count + edges.Count + annotations.Count == 0) return;
+        Host.Mutate(() => { Plan.Brushes.RemoveAll(b=>brushIds.Contains(b.Id)); Plan.Annotations.RemoveAll(a => annotations.Contains(a.Id)); Plan.Edges.RemoveAll(e => edges.Contains(e.Id) || vertices.Contains(e.A) || vertices.Contains(e.B)); Plan.Vertices.RemoveAll(v => vertices.Contains(v.Id)); Plan.Normalize(); });
         ClearSelection(); Host.UpdateInspector();
     }
     private Edge? HitEdge(V2 p) => Plan.Edges.Where(e => FocusIncludesEdge(e) && CanSelectLevel(VertexAt(e.A).Level) && Plan.Distance(p, VertexAt(e.A).P, VertexAt(e.B).P) <= 9 / Zoom).OrderBy(e => Plan.Distance(p, VertexAt(e.A).P, VertexAt(e.B).P)).FirstOrDefault();
     private Vertex? HitVertex(V2 p) => Plan.Vertices.Where(v => FocusIncludesVertex(v) && CanSelectLevel(v.Level) && (p - v.P).Length <= 10 / Zoom).OrderBy(v => (p - v.P).Length).FirstOrDefault();
     private Face? HitFace(V2 p) => faces.Where(f => FocusIncludesFace(f) && CanSelectLevel(f.Level) && faceGeometry[f.Key].Bounds.Contains(new Point(p.X, -p.Y)) &&
         (IsSelectionFocused ? FillContains(f.Key, p) : Plan.Inside(p, f.Vertices.Select(id => VertexAt(id).P).ToList()))).OrderBy(f => Math.Abs(f.Level - Plan.ActiveLevel)).ThenBy(f => f.Area).FirstOrDefault();
-    public bool HasSelectionOrGesture => SelectedAnnotations.Count > 0 || SelectedVertices.Count + SelectedEdges.Count + SelectedFaces.Count > 0 || Anchor != null || shapeStart != null || dragging || extruding || marquee;
+    public bool HasSelectionOrGesture => SelectedBrushes.Count > 0 || SelectedAnnotations.Count > 0 || SelectedVertices.Count + SelectedEdges.Count + SelectedFaces.Count > 0 || Anchor != null || shapeStart != null || dragging || extruding || marquee;
     private static bool Shift => (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
     private static bool Ctrl => (Keyboard.Modifiers & ModifierKeys.Control) != 0;
-    public void CancelGesture()
+    public void CancelGesture() => CancelGesture(updateInspector: true);
+
+    private void CancelGesture(bool updateInspector)
     {
         SetPanning(false);
         if (IsColorSampling) CancelColorSampling();
         if (before != null && (dragging || extruding)) Host.Document = before.Value.Restore();
         before = null; dragFeedback = null; dragging = extruding = marquee = shaping = false; Anchor = chainStart = shapeStart = null;
-        ReleaseMouseCapture(); RefreshGeometry(); Host.UpdateInspector(); Host.UpdateStatus();
+        ReleaseMouseCapture(); RefreshGeometry();
+        if (updateInspector) Host.UpdateInspector();
+        Host.UpdateStatus();
     }
     private Cursor ToolCursor => Tool == EditorTool.Select || Tool == EditorTool.None ? Cursors.Arrow : Cursors.Cross;
-    public void SetTool(EditorTool t) { CancelGesture(); Tool = t; if (t is EditorTool.Token or EditorTool.Annotation && Plan.Annotations.FirstOrDefault(a => a.Id == SelectedAnnotation) is { } note && note.IsToken != (t == EditorTool.Token)) SelectedAnnotation = null; if (t == EditorTool.Draw) { InitializeDrawAppearance(); DrawAppearance.Dimension = false; } if (t == EditorTool.Dimension) InitializeDimensionAppearance(); if (t == EditorTool.None) ClearSelection(); Cursor = ToolCursor; Host.UpdateInspector(); InvalidateVisual(); }
+    public void SetTool(EditorTool t)
+    {
+        CancelGesture(updateInspector: false);
+        if (t is not (EditorTool.Select or EditorTool.None)) SetPlanAxis(0);
+        Tool = t;
+        if (t is EditorTool.Token or EditorTool.Annotation &&
+            Plan.Annotations.FirstOrDefault(a => a.Id == SelectedAnnotation) is { } note &&
+            note.IsToken != (t == EditorTool.Token)) SelectedAnnotation = null;
+        if (t == EditorTool.Draw) { InitializeDrawAppearance(); DrawAppearance.Dimension = false; }
+        if (t == EditorTool.Dimension) InitializeDimensionAppearance();
+        if (t == EditorTool.None) ClearSelection();
+        Cursor = ToolCursor;
+        Host.UpdateInspector();
+        InvalidateVisual();
+    }
     private void OnDown(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
@@ -236,14 +265,17 @@ public partial class EditorCanvas : FrameworkElement
         if (button == MouseButton.Middle || button == MouseButton.Right || (button == MouseButton.Left && space))
         { SetPanning(true); CaptureMouse(); Cursor = Cursors.Hand; return; }
         if (button != MouseButton.Left) return;
+        if (!PlanAxes.IsTop)
+        {
+            if (Tool == EditorTool.Select) Host.EnsureBrushPane().PlanDown(position, clickCount, Keyboard.Modifiers, false);
+            return;
+        }
         if (Host.Rts?.HandleSceneClick(downWorld, position, ctrl) == true) return;
         if (Tool == EditorTool.None) return;
         if (Tool == EditorTool.Mirror) { Host.PickMirrorAxis(downWorld.Snap(Plan.Grid)); return; }
-        if (Tool == EditorTool.Modifiers)
-        {
-            Host.PickBooleanOperand(downWorld, () => faces.FirstOrDefault(f => f.Level == Plan.ActiveLevel && FocusIncludesFace(f) && FillContains(f.Key, downWorld)));
-            return;
-        }
+        if(Tool==EditorTool.Select && !IsSelectionFocused && Host.EnsureBrushPane() is {} pane &&
+           !Plan.Annotations.Any(a=>CanSelectAnnotation(a) && a.Contains(downWorld)) && pane.PlanDown(position,clickCount,Keyboard.Modifiers,
+               HitVertex(downWorld)!=null || HitEdge(downWorld)!=null || HitFace(downWorld)!=null)) return;
         if (clickCount < 2 && TryBeginScaleHandle()) return;
         if (AnnotationDown(downWorld, ctrl)) return;
         if (Tool == EditorTool.Shapes)
@@ -286,23 +318,25 @@ public partial class EditorCanvas : FrameworkElement
             else { var face = HitFace(downWorld); if (face != null) Host.Mutate(() => { PaintFace(face.Key); }); else Host.Notify(L.T("Fermez le contour pour pouvoir le remplir.")); }
             return;
         }
-        bool hit = false;
-        if (Mode == SelectionMode.Vertex)
+        bool objectSelection = Host.SharedBrushPane is { ObjectMode: true, ConstructionMode: false };
+        bool brushHit = SelectBrushProjection(downWorld, ctrl);
+        bool hit = brushHit;
+        if (!brushHit && !objectSelection && Mode == SelectionMode.Vertex)
         {
             var v = HitVertex(downWorld); if (v != null) { hit = true; SelectHit(v.Id, null, null, ctrl, clickCount > 1); }
         }
-        else if (Mode == SelectionMode.Edge)
+        else if (!brushHit && !objectSelection && Mode == SelectionMode.Edge)
         {
             var edge = HitEdge(downWorld); if (edge != null) { hit = true; SelectHit(null, edge.Id, null, ctrl, clickCount > 1); }
         }
-        else
+        else if (!brushHit && !objectSelection)
         {
             var face = HitFace(downWorld); if (face != null) { hit = true; SelectHit(null, null, face, ctrl, clickCount > 1); }
         }
         // A closed shape already selected as vertices or edges can also be grabbed by its interior.
         // Keep precise vertex/edge hits first, and reserve Shift extrusion for actual edge hits.
         bool interior = false;
-        if (!hit && !ctrl && Mode != SelectionMode.Face)
+        if (!hit && !ctrl && !objectSelection && Mode != SelectionMode.Face)
         {
             var points = SelectionPoints(); var edges = SelectionEdges();
             interior = faces.Any(f => CanSelectLevel(f.Level) &&
@@ -313,7 +347,7 @@ public partial class EditorCanvas : FrameworkElement
         if (hit && !ctrl)
         {
             before = PlanSnapshot.Capture(Plan);
-            if (shift && Mode == SelectionMode.Edge && !interior && Transform == TransformKind.Translation)
+            if (shift && SelectedBrushes.Count==0 && Mode == SelectionMode.Edge && !interior && Transform == TransformKind.Translation)
             {
                 extruding = true; extrusionDelta = new V2();
                 extrusionEdges = Plan.Edges.Where(e => SelectedEdges.Contains(e.Id)).Select(e => (VertexAt(e.A).P, VertexAt(e.B).P)).ToList();
@@ -322,7 +356,14 @@ public partial class EditorCanvas : FrameworkElement
             CaptureMouse();
         }
         else if (!hit)
-        { if (!ctrl) ClearSelection(); marquee = true; CaptureMouse(); }
+        {
+            if (!ctrl) ClearSelection();
+            if (Host.SharedBrushPane?.ConstructionMode != true)
+            {
+                marquee = true;
+                CaptureMouse();
+            }
+        }
         Host.UpdateInspector(); InvalidateVisual();
     }
     private void FinishShape(V2 end)
@@ -346,8 +387,9 @@ public partial class EditorCanvas : FrameworkElement
     internal void PointerMove(Point position, bool shift = false)
     {
         mouseScreen = position; mouseWorld = World(mouseScreen);
+        if(!panning && Host.SharedBrushPane?.PlanMove(position,Keyboard.Modifiers)==true) return;
         if ((mouseScreen - downScreen).Length > 3) moved = true;
-        if (!dragging && !panning) UpdateScaleCursor();
+        if (PlanAxes.IsTop && !dragging && !panning) UpdateScaleCursor();
         if (panning)
         {
             var delta = mouseScreen - downScreen;
@@ -368,6 +410,7 @@ public partial class EditorCanvas : FrameworkElement
             if (Transform != TransformKind.Translation) UpdateTransformDrag(shift);
             else
             {
+                DragBrushes(p=>p+delta);
                 foreach (var pair in original) VertexAt(pair.Key).P = pair.Value + delta;
                 foreach (var note in Plan.Annotations.Where(a => originalAnnotations.ContainsKey(a.Id)))
                 {
@@ -383,6 +426,7 @@ public partial class EditorCanvas : FrameworkElement
     }
     private void OnUp(object sender, MouseButtonEventArgs e)
     {
+        if(e.ChangedButton==MouseButton.Left && Host.SharedBrushPane?.PlanUp(e.GetPosition(this),Keyboard.Modifiers)==true) return;
         PointerUp(e.ChangedButton);
     }
     internal void PointerUp(MouseButton button)
@@ -396,7 +440,7 @@ public partial class EditorCanvas : FrameworkElement
             return;
         }
         if (button != MouseButton.Left) return;
-        if (Tool is EditorTool.Mirror or EditorTool.Modifiers) return;
+        if (Tool == EditorTool.Mirror) return;
         if (shaping)
         {
             shaping = false; ReleaseMouseCapture();
@@ -428,9 +472,13 @@ public partial class EditorCanvas : FrameworkElement
             int previousCount = SelectionCount;
             var rect = new Rect(downScreen, mouseScreen);
             bool Contains(int id) => rect.Contains(Screen(VertexAt(id).P));
-            if (Mode == SelectionMode.Vertex) SelectedVertices.UnionWith(Plan.Vertices.Where(v => FocusIncludesVertex(v) && CanSelectLevel(v.Level) && Contains(v.Id)).Select(v => v.Id));
-            else if (Mode == SelectionMode.Edge) SelectedEdges.UnionWith(Plan.Edges.Where(e => FocusIncludesEdge(e) && CanSelectLevel(VertexAt(e.A).Level) && Contains(e.A) && Contains(e.B)).Select(e => e.Id));
-            else SelectedFaces.UnionWith(faces.Where(f => FocusIncludesFace(f) && CanSelectLevel(f.Level) && f.Vertices.All(Contains)).Select(f => f.Key));
+            if (Host.SharedBrushPane is not { ObjectMode: true, ConstructionMode: false })
+            {
+                if (Mode == SelectionMode.Vertex) SelectedVertices.UnionWith(Plan.Vertices.Where(v => FocusIncludesVertex(v) && CanSelectLevel(v.Level) && Contains(v.Id)).Select(v => v.Id));
+                else if (Mode == SelectionMode.Edge) SelectedEdges.UnionWith(Plan.Edges.Where(e => FocusIncludesEdge(e) && CanSelectLevel(VertexAt(e.A).Level) && Contains(e.A) && Contains(e.B)).Select(e => e.Id));
+                else SelectedFaces.UnionWith(faces.Where(f => FocusIncludesFace(f) && CanSelectLevel(f.Level) && f.Vertices.All(Contains)).Select(f => f.Key));
+            }
+            SelectedBrushes.UnionWith(Plan.Brushes.Where(b=>!IsSelectionFocused && CanSelectLevel(b.Level) && b.Corners.All(p=>rect.Contains(Screen(p.XY)))).Select(b=>b.Id));
             SelectedAnnotations.UnionWith(Plan.Annotations.Where(a => CanSelectAnnotation(a) && rect.Contains(AnnotationScreenBounds(a))).Select(a => a.Id));
             if (SelectedAnnotations.Count > 0) Transform = TransformKind.Translation;
             ExpandGroups();
@@ -444,17 +492,18 @@ public partial class EditorCanvas : FrameworkElement
     }
     private void OnWheel(object sender, MouseWheelEventArgs e)
     {
-        ZoomAt(e.GetPosition(this), e.Delta);
+        if(Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Alt)) Host.ChangeGridStep(Math.Sign(e.Delta));
+        else ZoomAt(e.GetPosition(this), e.Delta);
         e.Handled = true;
     }
 
     internal void ZoomAt(Point position, int delta)
     {
-        double next = Math.Clamp(Zoom * Math.Pow(1.15, delta / 120.0), .01, 20);
+        double next = Math.Clamp(Zoom * Math.Pow(1.15, delta / 120.0 * Host.Shortcuts.Views.PlanZoomSensitivity), .01, 20);
         if (next == Zoom) return;
         var anchored = World(position);
         Zoom = next;
-        Center += anchored - World(position);
+        if (Host.Shortcuts.Views.PlanZoomToCursor) Center += anchored - World(position);
         mouseWorld = World(mouseScreen);
         if (GlPlan?.Active == true)
         {
@@ -466,17 +515,61 @@ public partial class EditorCanvas : FrameworkElement
     }
     public void Fit()
     {
-        var pts = IsSelectionFocused ? FocusPoints().ToList() : Plan.Vertices.Where(v => IsLevelVisible(v.Level)).Select(v => v.P).Concat(Plan.AnnotationBounds(ShowLowerLevels)).ToList();
-        if (!IsSelectionFocused && Plan.Background is { Visible: true } b) { pts.Add(new V2(b.X, b.Y)); pts.Add(new V2(b.X + b.Width, b.Y - b.Height)); }
-        if (pts.Count == 0) { Center = new V2(); Zoom = 1; }
-        else
+        if (!PlanAxes.IsTop)
         {
-            double x0 = pts.Min(p => p.X), x1 = pts.Max(p => p.X), y0 = pts.Min(p => p.Y), y1 = pts.Max(p => p.Y);
-            Center = new V2((x0 + x1) / 2, (y0 + y1) / 2);
-            Zoom = Math.Clamp(Math.Min(Math.Max(ActualWidth - 160, 100) / Math.Max(x1 - x0, 64), Math.Max(ActualHeight - 160, 100) / Math.Max(y1 - y0, 64)), .01, 20);
+            var points = Host.EnsureBrushPane().ElevationBrushes.Where(b => IsLevelVisible(b.Level))
+                .SelectMany(b => b.Corners).Select(PlanAxes.Project).ToArray();
+            if (points.Length == 0) ResetView(); else FramePoints(points);
+            return;
         }
-        Host.UpdateStatus(); InvalidateVisual();
+        var pts = IsSelectionFocused ? FocusPoints().ToList() : Plan.Vertices.Where(v => IsLevelVisible(v.Level)).Select(v => v.P).Concat(Plan.AnnotationBounds(ShowLowerLevels)).ToList();
+        if (!IsSelectionFocused) pts.AddRange(Plan.Brushes.Where(b=>IsLevelVisible(b.Level)).SelectMany(b=>b.Corners.Select(p=>p.XY)));
+        if (!IsSelectionFocused && Plan.Background is { Visible: true } b) { pts.Add(new V2(b.X, b.Y)); pts.Add(new V2(b.X + b.Width, b.Y - b.Height)); }
+        if (pts.Count == 0) ResetView(); else FramePoints(pts);
     }
+
+    internal void ResetView()
+    {
+        Center = default;
+        Zoom = 1;
+        Host.UpdateStatus();
+        InvalidateVisual();
+    }
+
+    internal bool HasFramableSelection => SelectionCount > 0;
+
+    internal IEnumerable<B3> PlanSelectionPositions()
+    {
+        var ids = SelectionPoints();
+        foreach (var vertex in Plan.Vertices.Where(v => ids.Contains(v.Id)))
+            yield return new B3(vertex.X, vertex.Y, Plan.LevelZ(vertex.Level));
+        foreach (var note in Plan.Annotations.Where(n => SelectedAnnotations.Contains(n.Id)))
+        {
+            var bounds = note.WorldBounds();
+            yield return new(bounds.Left, -bounds.Top, Plan.LevelZ(note.Level));
+            yield return new(bounds.Right, -bounds.Bottom, Plan.LevelZ(note.Level));
+        }
+    }
+
+    internal void FrameSelection()
+    {
+        if (!PlanAxes.IsTop) { FramePoints(Host.EnsureBrushPane().PlanSelectedCorners().Select(PlanAxes.Project).ToArray()); return; }
+        FramePoints(PlanSelectionPositions().Select(p => p.XY)
+            .Concat(SelectedSolids.SelectMany(brush => brush.Corners.Select(p => p.XY))).ToArray());
+    }
+
+    internal void FramePoints(IReadOnlyCollection<V2> points)
+    {
+        if (points.Count == 0) return;
+        double x0 = points.Min(p => p.X), x1 = points.Max(p => p.X);
+        double y0 = points.Min(p => p.Y), y1 = points.Max(p => p.Y);
+        Center = new V2((x0 + x1) / 2, (y0 + y1) / 2);
+        Zoom = Math.Clamp(Math.Min(Math.Max(ActualWidth - 160, 100) / Math.Max(x1 - x0, 64),
+            Math.Max(ActualHeight - 160, 100) / Math.Max(y1 - y0, 64)), .01, 20);
+        Host.UpdateStatus();
+        InvalidateVisual();
+    }
+
     private void Label(DrawingContext dc, string text, Point point, double size = 11, Brush? brush = null)
     {
         var key = (text, size, brush ?? Text, L.Language, VisualTreeHelper.GetDpi(this).PixelsPerDip);
@@ -486,14 +579,23 @@ public partial class EditorCanvas : FrameworkElement
     internal OpenGlPlan GlPlan { get; }
     private void PrepareScene(bool preview)
     {
-        Edge? hover = !Exporting && Tool == EditorTool.Select && Mode == SelectionMode.Edge && Shift ? HitEdge(mouseWorld) : null;
-        var style = (Plan.ActiveLevel, ShowLowerLevels, ShowUpperLevels, ShowLengths, ActualWidth, ActualHeight, Tool, Mode, Exporting, L.Language, VisualTreeHelper.GetDpi(this).PixelsPerDip, hover?.Id, SelectedAnnotation);
-        if (cachedScene == null || (!preview && sceneZoom != Zoom) || !Equals(cachedSceneStyle, style) || !sceneVertices.SetEquals(SelectedVertices) || !sceneEdges.SetEquals(SelectedEdges) || !sceneFaces.SetEquals(SelectedFaces) || !sceneAnnotations.SetEquals(SelectedAnnotations))
+        Edge? hover = PlanAxes.IsTop && !Exporting && Tool == EditorTool.Select && Mode == SelectionMode.Edge && Shift ? HitEdge(mouseWorld) : null;
+        var style = (PlanAxes.Index, Plan.ActiveLevel, ShowLowerLevels, ShowUpperLevels, ShowLengths, ActualWidth, ActualHeight, Tool, Mode, Exporting, L.Language, VisualTreeHelper.GetDpi(this).PixelsPerDip, hover?.Id, SelectedAnnotation, Host.ActiveTheme);
+        if (cachedScene == null || !sceneBrushSelection.SetEquals(SelectedBrushes) || (!preview && sceneZoom != Zoom) || !Equals(cachedSceneStyle, style) || !sceneVertices.SetEquals(SelectedVertices) || !sceneEdges.SetEquals(SelectedEdges) || !sceneFaces.SetEquals(SelectedFaces) || !sceneAnnotations.SetEquals(SelectedAnnotations))
         {
-        navigationBrush = null; cachedScene = new DrawingGroup(); cachedSceneStyle = style; sceneCenter = Center; sceneZoom = Zoom;
-        sceneVertices = SelectedVertices.ToHashSet(); sceneEdges = SelectedEdges.ToHashSet(); sceneFaces = SelectedFaces.ToHashSet(); sceneAnnotations = SelectedAnnotations.ToHashSet();
-        using (var dc = cachedScene.Open())
-        {
+            navigationBrush = null; cachedScene = new DrawingGroup(); cachedSceneStyle = style; sceneCenter = Center; sceneZoom = Zoom;
+            sceneBrushSelection = SelectedBrushes.ToHashSet(); sceneVertices = SelectedVertices.ToHashSet(); sceneEdges = SelectedEdges.ToHashSet(); sceneFaces = SelectedFaces.ToHashSet(); sceneAnnotations = SelectedAnnotations.ToHashSet();
+            using (var dc = cachedScene.Open())
+            {
+                if (!PlanAxes.IsTop) DrawElevations(dc);
+                else DrawTopPlan(dc, hover);
+            }
+            cachedScene.Freeze();
+        }
+    }
+
+    private void DrawTopPlan(DrawingContext dc, Edge? hover)
+    {
         var selectedPoints = Exporting ? new HashSet<int>() : SelectionPoints();
         int selectedEdgeCount = selectedPoints.Count == 0 ? 0 : Plan.Edges.Count(e => SelectedEdges.Contains(e.Id) || (selectedPoints.Contains(e.A) && selectedPoints.Contains(e.B)));
         foreach (int level in Plan.Levels.Where(l => l == Plan.ActiveLevel || (ShowLowerLevels && l < Plan.ActiveLevel)).Order())
@@ -504,6 +606,7 @@ public partial class EditorCanvas : FrameworkElement
             if (Plan.Fills.TryGetValue(face.Key, out var color)) { dc.PushOpacity(Plan.FillOpacity(level)); DrawFace(dc, face, FaceBrush(face, color)); dc.Pop(); }
             if (!Exporting && SelectedFaces.Contains(face.Key)) { dc.PushOpacity(.24); DrawFace(dc, face, Accent, outline: true); dc.Pop(); }
         }
+        DrawBrushProjections(dc,level);
         var allLevelEdges = edgesByLevel.GetValueOrDefault(level, Array.Empty<Edge>());
         var levelEdges = IsSelectionFocused ? allLevelEdges.Where(FocusIncludesEdge).ToArray() : allLevelEdges;
         if (hover != null && VertexAt(hover.A).Level == level) dc.DrawLine(CachedPen("#426A62", 9), Screen(VertexAt(hover.A).P), Screen(VertexAt(hover.B).P));
@@ -517,7 +620,7 @@ public partial class EditorCanvas : FrameworkElement
             {
                 string length = (VertexAt(edge.A).P - VertexAt(edge.B).P).Length.ToString("0.#", CultureInfo.InvariantCulture) + " u";
                 var mid = new Point((a.X + b.X) / 2 + 7, (a.Y + b.Y) / 2 - 19);
-                dc.DrawRoundedRectangle(Brush("#181F2A"), null, new Rect(mid.X - 4, mid.Y - 2, length.Length * 7 + 8, 19), 3, 3); Label(dc, length, mid, 11, selected ? Accent : Text);
+                dc.DrawRoundedRectangle(PlanBackground, null, new Rect(mid.X - 4, mid.Y - 2, length.Length * 7 + 8, 19), 3, 3); Label(dc, length, mid, 11, selected ? Accent : Text);
             }
         }
         if (!Exporting) DrawVertexBatch(dc, verticesByLevel.GetValueOrDefault(level, Array.Empty<Vertex>()).Where(FocusIncludesVertex), selectedPoints);
@@ -526,20 +629,29 @@ public partial class EditorCanvas : FrameworkElement
         }
         if (ShowUpperLevels)
         {
+            foreach(int level in Plan.Levels.Where(l=>l>Plan.ActiveLevel)) DrawBrushProjections(dc,level,true);
             DrawEdgeBatch(dc, Plan.Edges.Where(e => VertexAt(e.A).Level > Plan.ActiveLevel && FocusIncludesEdge(e)), selectedPoints, upper: true);
             if (!Exporting) foreach (int id in selectedPoints.Where(id => VertexAt(id).Level > Plan.ActiveLevel && FocusIncludesVertex(VertexAt(id)))) dc.DrawEllipse(Accent, null, Screen(VertexAt(id).P), 4, 4);
         }
-        }
-        cachedScene.Freeze();
-        }
-
     }
+
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
         if (Exporting) { DrawViewport(dc); return; }
-        using (var viewport = viewportDrawing.Open()) DrawViewport(viewport);
+        RefreshViewportDrawing();
         dc.DrawDrawing(viewportDrawing);
+    }
+
+    private void RefreshViewportDrawing()
+    {
+        using var dc = viewportDrawing.Open();
+        DrawViewport(dc);
+        if (!IsSelectionFocused)
+        {
+            if (Tool == EditorTool.Select) Host.SharedBrushPane?.PlanOverlay(dc);
+            Host.SharedBrushPane?.PlanArchPreview(dc);
+        }
     }
 
     private void DrawPanFrame(object? sender, EventArgs args)
@@ -547,8 +659,7 @@ public partial class EditorCanvas : FrameworkElement
         CancelPanFrame();
         if (!panning || !IsLoaded || Exporting) return;
         mouseWorld = World(mouseScreen);
-        using var viewport = viewportDrawing.Open();
-        DrawViewport(viewport);
+        RefreshViewportDrawing();
     }
 
     private void CancelPanFrame()
@@ -569,28 +680,34 @@ public partial class EditorCanvas : FrameworkElement
     internal void DrawViewport(DrawingContext dc, bool snapshot = false)
     {
         var bounds = new Rect(0, 0, ActualWidth, ActualHeight); bool gpu = !snapshot && !Exporting && GlPlan?.Active == true;
-        dc.DrawRectangle(gpu ? Brushes.Transparent : Brush("#181F2A"), null, bounds);
+        dc.DrawRectangle(gpu ? Brushes.Transparent : PlanBackground, null, bounds);
         if (ActualWidth < 1 || ActualHeight < 1) return;
-        if (!Exporting) Host.Rts?.ObserveCamera();
-        if (!gpu && !IsSelectionFocused && reference != null && Plan.Background is { Visible: true } bg)
+        if (!Exporting && !snapshot)
+        {
+            Host.Rts?.ObserveCamera();
+            Host.ObserveProject3D();
+        }
+        if (PlanAxes.IsTop && !gpu && !IsSelectionFocused && reference != null && Plan.Background is { Visible: true } bg)
         { dc.PushOpacity(bg.Opacity); dc.DrawImage(reference, new Rect(Screen(new V2(bg.X, bg.Y)), new Size(bg.Width * Zoom, bg.Height * Zoom))); dc.Pop(); }
         var lo = World(new Point(0, ActualHeight)); var hi = World(new Point(ActualWidth, 0));
         double visibleStep = Plan.Grid; while (visibleStep * Zoom < 10) visibleStep *= 2;
         if (!gpu && ShowGrid)
         {
+            var major = new Pen(GridMajor, 1);
+            var minor = new Pen(GridMinor, 1);
             for (double x = Math.Ceiling(lo.X / visibleStep) * visibleStep; x <= hi.X; x += visibleStep)
-            { double sx = Math.Round(Screen(new V2(x, 0)).X) + .5; dc.DrawLine(new Pen(Math.Abs(x % (visibleStep * 8)) < .01 ? GridMajor : GridMinor, 1), new Point(sx, 0), new Point(sx, ActualHeight)); }
+            { double sx = Math.Round(Screen(new V2(x, 0)).X) + .5; dc.DrawLine(Math.Abs(x % (visibleStep * 8)) < .01 ? major : minor, new Point(sx, 0), new Point(sx, ActualHeight)); }
             for (double y = Math.Ceiling(lo.Y / visibleStep) * visibleStep; y <= hi.Y; y += visibleStep)
-            { double sy = Math.Round(Screen(new V2(0, y)).Y) + .5; dc.DrawLine(new Pen(Math.Abs(y % (visibleStep * 8)) < .01 ? GridMajor : GridMinor, 1), new Point(0, sy), new Point(ActualWidth, sy)); }
+            { double sy = Math.Round(Screen(new V2(0, y)).Y) + .5; dc.DrawLine(Math.Abs(y % (visibleStep * 8)) < .01 ? major : minor, new Point(0, sy), new Point(ActualWidth, sy)); }
             var origin = Screen(new V2());
-            dc.DrawLine(new Pen(Brush("#41564F"), 1), new Point(origin.X, 0), new Point(origin.X, ActualHeight));
-            dc.DrawLine(new Pen(Brush("#5C4548"), 1), new Point(0, origin.Y), new Point(ActualWidth, origin.Y));
+            dc.DrawLine(new Pen(GridAxis(PlanAxes.Vertical), 1), new Point(origin.X, 0), new Point(origin.X, ActualHeight));
+            dc.DrawLine(new Pen(GridAxis(PlanAxes.Horizontal), 1), new Point(0, origin.Y), new Point(ActualWidth, origin.Y));
         }
         PrepareScene(gpu && wheelPreview.IsEnabled);
         if (gpu)
         {
             var image = Plan.Background;
-            bool show = !IsSelectionFocused && reference != null && image?.Visible == true;
+            bool show = PlanAxes.IsTop && !IsSelectionFocused && reference != null && image?.Visible == true;
             var area = show ? new Rect(Screen(new V2(image!.X, image.Y)), new Size(image.Width * Zoom, image.Height * Zoom)) : Rect.Empty;
             GlPlan!.Present(new(cachedScene!, sceneCenter, sceneZoom, Center, Zoom, RenderSize, ShowGrid, visibleStep,
                 show ? reference : null, area, image?.Opacity ?? 1));
@@ -598,7 +715,7 @@ public partial class EditorCanvas : FrameworkElement
         else DrawSceneForNavigation(dc);
         if (!Exporting)
         {
-            Host.DrawGeometryToolGuide(dc, mouseWorld);
+            if (PlanAxes.IsTop) Host.DrawGeometryToolGuide(dc);
             if (Tool == EditorTool.Shapes && Shape != ShapeKind.Stairs && shapeStart != null)
             {
                 var contour = Shapes.Contour(Shape, shapeStart.Value, mouseWorld, CirclePoints, Plan.Grid);
@@ -613,7 +730,7 @@ public partial class EditorCanvas : FrameworkElement
                 dc.DrawEllipse(Accent, null, Screen(shapeStart.Value), 4, 4);
             }
             if (Tool == EditorTool.Shapes && Shape == ShapeKind.Stairs) DrawStairPreview(dc);
-            DrawTransformGuide(dc);
+            if (PlanAxes.IsTop) DrawTransformGuide(dc);
             if (Tool is EditorTool.Draw or EditorTool.Dimension && IsMouseOver)
             {
                 var snap = mouseWorld.Snap(Plan.Grid); var point = Screen(snap);
@@ -648,7 +765,14 @@ public partial class EditorCanvas : FrameworkElement
             if (!Exporting)
             {
                 dc.DrawRoundedRectangle(Brush("#202A36"), new Pen(GridMajor, 1), new Rect(46, 42, 168, 31), 5, 5);
-                Label(dc, L.T("DESSUS  /  XY"), new Point(59, 50), 10, Brush("#CAD5E1")); Label(dc, "2D", new Point(185, 50), 10, Accent);
+                DrawPlanAxes(dc);
+                var viewName = PlanAxes.Index switch
+                {
+                    1 => L.Language == "fr" ? "FACE  /  XZ" : "FRONT  /  XZ",
+                    2 => L.Language == "fr" ? "DROITE  /  YZ" : "RIGHT  /  YZ",
+                    _ => L.T("DESSUS  /  XY")
+                };
+                Label(dc, viewName, new Point(59, 50), 10, Brush("#CAD5E1")); Label(dc, "2D", new Point(185, 50), 10, Accent);
             }
             double bar = visibleStep; while (bar * Zoom < 75) bar *= 2;
             double bottom = ActualHeight - 26;

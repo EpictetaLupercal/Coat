@@ -121,9 +121,13 @@ internal sealed class CommandHints
             }
         }
         ToolTipService.SetIsEnabled(button,false);
-        button.MouseEnter += (_,_)=> StartHint(button,false,shortcutId);
-        button.GotKeyboardFocus += (_,_)=> { if(KeyboardNavigation.GetIsTabStop(button) && Mouse.LeftButton == MouseButtonState.Released && Mouse.RightButton == MouseButtonState.Released) StartHint(button,true,shortcutId); };
-        void Clear() { if(hintTarget == button) HideHint(); }
+        button.MouseEnter += (_,_)=> host.ResolveHints(button, this).StartHint(button,false,shortcutId);
+        button.GotKeyboardFocus += (_,_)=> { if(KeyboardNavigation.GetIsTabStop(button) && Mouse.LeftButton == MouseButtonState.Released && Mouse.RightButton == MouseButtonState.Released) host.ResolveHints(button, this).StartHint(button,true,shortcutId); };
+        void Clear()
+        {
+            if (hintTarget == button) HideHint();
+            if (host.DetachedHints is { } detached && detached.hintTarget == button) detached.HideHint();
+        }
         button.MouseLeave += (_,_)=>Clear();
         button.LostKeyboardFocus += (_,_)=>Clear();
         button.Unloaded += (_,_)=>Clear();

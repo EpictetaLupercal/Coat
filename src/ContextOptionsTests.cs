@@ -34,15 +34,26 @@ internal static class ContextOptionsTests
         static IEnumerable<T> Children<T>(DependencyObject node) where T : DependencyObject => InterfaceLayoutTests.Children<T>(node);
         Border Bar() => Children<Border>(window).Single(b => AutomationProperties.GetName(b) == L.T("Options de l’outil"));
         Button ButtonInBar(string title) => Children<Button>(Bar()).Single(b => AutomationProperties.GetName(b) == L.T(title));
+        Button ToolbarButton(string title) => Children<Button>(window).Single(b => b.Content is System.Windows.Shapes.Path &&
+            AutomationProperties.GetName(b) == L.T(title) && b.TranslatePoint(default, window).Y < Bar().TranslatePoint(default, window).Y);
         TextBox Field(string label) => Children<TextBox>(Bar()).Single(b => AutomationProperties.GetName(b) == L.T(label));
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         void Press(UIElement target, Key key) => target.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(target)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
         void Capture(string name) => MainWindow.SaveVisual((FrameworkElement)window.Content, Path.Combine(output, name));
 
+        window.SetTool(EditorTool.None);
         Layout();
         var noToolY = canvas.TranslatePoint(new Point(), window).Y;
         Check(Bar().Visibility == Visibility.Collapsed, "The contextual row is collapsed with no tool");
         window.SetTool(EditorTool.Select);
+        Layout();
+        Check(new[] { "Translation", "Rotation", "Échelle", "Coupe", "Cisaillement", "Balayage", "Miroir" }
+            .Select(ToolbarButton).All(button => button.IsVisible && !button.IsEnabled &&
+                ((System.Windows.Shapes.Path)button.Content).Stroke == System.Windows.Media.Brushes.Gray),
+            "Selection commands stay visible and gray on an empty plan selection");
+        Check(ToolbarButton("Dessin").Content is System.Windows.Shapes.Path { Data: System.Windows.Media.PathGeometry drawing, Fill: not null } &&
+            drawing.Figures.Any(f => f.IsClosed && f.IsFilled) && drawing.Figures.Any(f => !f.IsClosed && !f.IsFilled),
+            "Closed silhouettes have a light gray fill while open strokes remain unfilled");
         canvas.Mode = SelectionMode.Edge;
         canvas.SelectAll();
         Layout();
@@ -57,8 +68,8 @@ internal static class ContextOptionsTests
         Check(window.Document.Vertices.Min(v => v.X) == 16 && Field("Décalage X").Text == "16", "Enter evaluates and applies the move in the contextual bar");
         Press(canvas, Key.F8); Layout();
         var angle = Field("Angle (°)");
-        Check(canvas.Transform == TransformKind.Rotation && ButtonInBar("Rotation").Background == window.ChromeBrush("#304E48"),
-            "The custom Rotate shortcut updates the active contextual control");
+        Check(canvas.Transform == TransformKind.Rotation && ToolbarButton("Rotation").Background == window.ChromeBrush("#304E48"),
+            "The custom Rotate shortcut updates the active upper toolbar button");
         angle.Text = "90";
         Press(angle, Key.Enter); Layout();
         Check(window.Document.Vertices.Max(v => v.Y) - window.Document.Vertices.Min(v => v.Y) == 128, "The angle field applies rotation");
@@ -80,10 +91,11 @@ internal static class ContextOptionsTests
             window.ChangeLanguage(language); Layout();
             var modes = new[] { "Sélection de points", "Sélection d’arêtes", "Sélection de zones" };
             var buttons = modes.Select(ButtonInBar).ToArray();
-            var move = ButtonInBar("Translation");
-            Check(buttons.All(b => b.IsVisible && b.TranslatePoint(new Point(b.ActualWidth, 0), window).X < move.TranslatePoint(new Point(), window).X) &&
+            var transforms = new[] { "Translation", "Rotation", "Échelle" }.Select(ToolbarButton).ToArray();
+            Check(buttons.All(b => b.IsVisible && transforms.All(t => t.IsVisible &&
+                    t.TranslatePoint(new Point(0, t.ActualHeight), window).Y <= b.TranslatePoint(default, window).Y)) &&
                 modes.All(mode => Children<Button>(window).Count(b => AutomationProperties.GetName(b) == L.T(mode)) == 1),
-                $"Only the contextual bar contains the three selection mode buttons, before the transforms, in {language}");
+                $"The transform buttons sit above the three contextual selection modes in {language}");
             Press(canvas, Key.F7); Layout();
             Check(canvas.Mode == SelectionMode.Vertex && ButtonInBar("Sélection de points").Background == window.ChromeBrush("#304E48"),
                 $"The configured vertex shortcut updates the contextual highlight in {language}");
@@ -128,16 +140,49 @@ internal static class ContextOptionsTests
         foreach (string language in new[] { "en", "fr" })
         {
             window.ChangeLanguage(language); Layout();
-            var row = (Panel)Bar().Child;
+            var row = (Panel)((ScrollViewer)Bar().Child).Content;
             Check(row.Children.Cast<FrameworkElement>().All(element => element.IsVisible && element.TranslatePoint(new Point(element.ActualWidth, 0), window).X <= window.ActualWidth),
                 $"All contextual stair controls fit at minimum width in {language}");
             Check(new[] { L.T("Plan"), L.T("Sélection"), L.T("Modificateurs") }.All(name => Children<Button>(window).Any(b => AutomationProperties.GetName(b) == name)),
                 $"All inspector tabs remain available in {language}");
             Capture("coat-context-shapes-" + language + ".png");
         }
+        window.VerifyToolbarSelection(output, Check);
         Check(L.Missing.Count == 0, "All new contextual controls are localized");
 
         window.Close(); app.Shutdown();
         File.WriteAllLines(Path.Combine(output, "results.txt"), results.Append($"\n{results.Count} checks passed."));
     }
 }
+
+public partial class MainWindow
+{
+    internal void VerifyToolbarSelection(string output, Action<bool, string> check)
+    {
+        var plan = new Plan();
+        var box = BrushGeometry.Prism(new(0, 0, 96, [new(0, 0), new(128, 0), new(128, 64), new(0, 64)]), "box");
+        plan.Brushes.Add(box);
+        LoadDocument(plan, "");
+        SetDualLayout(DualLayout.Split);
+        InterfaceLayoutTests.Layout(this);
+        bool Available(bool enabled) => transformButtons.Count == 6 &&
+            transformButtons.Values.All(b => b.IsVisible && b.IsEnabled == enabled) &&
+            new[] { toolButtons, projectToolButtons }.All(buttons =>
+                buttons[EditorTool.Clip3D].IsEnabled == enabled && buttons[EditorTool.Shear3D].IsEnabled == enabled &&
+                !buttons[EditorTool.Sweep3D].IsEnabled && buttons[EditorTool.Patch3D].IsEnabled);
+        check(Available(false), "Both toolbars keep creation available and disable brush edits with no selection");
+        Canvas.SelectSceneBrushes([box]);
+        InterfaceLayoutTests.Layout(this);
+        check(Available(true), "Selecting a brush enables transforms, Clip and Shear but not a face-only Sweep");
+        transformButtons[(true, TransformKind.Rotation)].RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        InterfaceLayoutTests.Layout(this);
+        check(Canvas.Transform == TransformKind.Rotation && transformButtons.Where(p => p.Key.Mode == TransformKind.Rotation)
+            .All(p => p.Value.Background == ChromeBrush("#304E48")), "Both top toolbars highlight a transform chosen in 3D");
+        SaveVisual((FrameworkElement)Content, Path.Combine(output, "toolbar-split.png"));
+        Canvas.ClearSelection();
+        UpdateInspector();
+        InterfaceLayoutTests.Layout(this);
+        check(Available(false), "Clearing the selection disables the same buttons again");
+    }
+}
+

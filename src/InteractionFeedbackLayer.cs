@@ -6,7 +6,7 @@ using System.Windows.Threading;
 
 namespace Coat;
 
-internal enum FeedbackCue { Vertex, Edge, Face, Marquee, Move, DrawPoint, DrawClosed, Rectangle, Circle, Stairs, Extrusion }
+internal enum FeedbackCue { Vertex, Edge, Face, Marquee, Move, DrawPoint, DrawClosed, Rectangle, Circle, Stairs, Extrusion, BrushEdit }
 
 internal sealed class InteractionFeedbackLayer : FrameworkElement
 {
@@ -34,6 +34,7 @@ internal sealed class InteractionFeedbackLayer : FrameworkElement
     protected override int VisualChildrenCount => 1;
     protected override Visual GetVisualChild(int index) => index == 0 ? visual : throw new ArgumentOutOfRangeException(nameof(index));
     internal bool CanPlay => IsVisible && (bool)GetValue(MotionAllowedProperty);
+    internal Thickness Insets { get; init; } = new(28, 24, 0, 0);
     internal bool IsAnimating { get; private set; }
     internal int RenderPasses { get; private set; }
     internal IEnumerable<FeedbackCue> ActiveCues => effects.Select(effect => effect.Cue);
@@ -89,7 +90,8 @@ internal sealed class InteractionFeedbackLayer : FrameworkElement
         using var drawing = visual.RenderOpen();
         RenderPasses++;
         if (effects.Count == 0) { Stop(); return; }
-        drawing.PushClip(new RectangleGeometry(new Rect(28, 24, Math.Max(0, ActualWidth - 28), Math.Max(0, ActualHeight - 24))));
+        drawing.PushClip(new RectangleGeometry(new Rect(Insets.Left, Insets.Top,
+            Math.Max(0, ActualWidth - Insets.Left - Insets.Right), Math.Max(0, ActualHeight - Insets.Top - Insets.Bottom))));
         foreach (var effect in effects) effect.Draw(drawing, Stopwatch.GetElapsedTime(effect.Start, now).TotalMilliseconds / effect.Duration);
         drawing.Pop();
     }

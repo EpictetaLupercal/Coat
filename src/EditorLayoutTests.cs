@@ -68,7 +68,7 @@ internal static class EditorLayoutTests
         Check(!Children<LevelPreview>().Any() && Command("Sélection").IsVisible && Children<TextBlock>().Any(t => t.Text == L.T("Aucune sélection")),
             "The Selection tab displays selection settings without the level preview");
         Click(Command("Modificateurs")); Layout();
-        Check(canvas.Tool == EditorTool.Modifiers && Children<ComboBox>().Any(b => AutomationProperties.GetName(b) == L.T("Opération booléenne")),
+        Check(canvas.Tool == EditorTool.Select && Children<Button>().Any(b => AutomationProperties.GetName(b) == L.T("Différence")),
             "Modifiers opens the Boolean controls");
         Click(Command("Plan")); Layout();
         Check(!Preview().IsExpanded && canvas.Tool == EditorTool.Select, "The preview stays collapsed between tabs and leaving Modifiers restores Select");

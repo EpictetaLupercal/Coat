@@ -28,7 +28,13 @@ internal static class ColorUi
 }
 public partial class EditorCanvas
 {
-    internal void InvalidateColors(){cachedScene=null;navigationBrush=null;InvalidateVisual();}
+    internal void InvalidateColors()
+    {
+        cachedScene = null;
+        navigationBrush = null;
+        ProjectSceneRevision++;
+        InvalidateVisual();
+    }
 }
 public partial class MainWindow
 {
@@ -84,7 +90,15 @@ public partial class MainWindow
         var before=colorBefore;var document=colorDocument;
         PreviewMouseDown -= OutsideColorClick; Deactivated -= CloseInactiveColorPopup;
         colorPopup=null;ActiveColorPicker=null;colorBefore=null;colorDocument=null;popup.Child=null;
-        if(before!=null&&document==Document&&before!=PlanSnapshot.Capture(Document))History.Push(before.Value);
+        if (before != null && document == Document)
+        {
+            var after = PlanSnapshot.Capture(Document);
+            if (before != after)
+            {
+                History.Push(before.Value);
+                unreal?.Publish(after);
+            }
+        }
         if(refresh){UpdateInspector();UpdateStatus();}else UpdateTitle();
     }
     internal void BeginColorSampling(ColorPicker picker)

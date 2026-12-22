@@ -11,37 +11,18 @@ namespace Coat;
 public partial class MainWindow
 {
     internal bool IsBordeaux => Shortcuts.Theme == "bordeaux";
-    internal Brush MenuBack => IsBordeaux ? B("#1B2430") : Brushes.White;
-    internal Brush MenuInk => IsBordeaux ? B("#DFE8F2") : Brushes.Black;
+    internal Brush MenuBack => ThemeBrush("MenuBackground");
+    internal Brush MenuInk => ThemeBrush("MenuText");
 
-    // This palette belongs to the window chrome. Document colors bypass it.
-    private string ChromeColor(string color) => !IsBordeaux ? color : color switch
-    {
-        "#141B25" or "#141D28" => "#24161D",
-        "#1B2430" => "#35212A",
-        "#263241" => "#4A2D38",
-        "#304E48" or "#436155" or "#437D70" => "#77394D",
-        "#243B38" => "#512D39",
-        "#78DCC1" or "#6DC8B0" => "#D5B578",
-        "#364455" or "#3B485A" or "#4A5B70" or "#2B3645" or "#303B49" or "#303D4C" or "#354151" => "#957749",
-        "#445368" => "#916F62",
-        "#13251F" or "#15281F" => "#332027",
-        "#DFE8F2" or "#DCE4ED" or "#D9E3EC" or "#E1EBF5" or "#9BEBD4" or "#B8E8DD" => "#FFF1D9",
-        "#BCC9D9" or "#B9C7D8" or "#94DCC8" => "#E2CFAF",
-        "#728196" or "#8596AB" or "#96A4B6" or "#9BA9BA" or "#96A7BC" or "#A7B6C9" or "#A9B9CC" => "#CFBBA7",
-        _ => color
-    };
     private string ThemeMarkup(string xaml)
     {
         xaml = xaml.Replace("Value=\"12,7\"", "Value=\"9,4\"");
+        xaml = Regex.Replace(xaml, "#[A-Fa-f0-9]{8}|#[A-Fa-f0-9]{6}", match => ChromeColor(match.Value));
         const string marker = "<Trigger Property=\"IsPressed\"";
-        var focus = "<Trigger Property=\"IsKeyboardFocused\" Value=\"True\"><Setter TargetName=\"b\" Property=\"BorderBrush\" Value=\"#FFF1D9\"/><Setter TargetName=\"b\" Property=\"BorderThickness\" Value=\"2\"/></Trigger>";
-        xaml = xaml.Replace(marker,focus + marker);
-        if (!IsBordeaux) return xaml;
-        xaml = Regex.Replace(xaml, "#[A-Fa-f0-9]{6}", match => ChromeColor(match.Value));
-        return xaml.Replace("Value=\"White\"", "Value=\"#35212A\"").Replace("Value=\"Black\"", "Value=\"#FFF1D9\"")
-            .Replace("<Setter TargetName=\"b\" Property=\"BorderBrush\" Value=\"#D5B578\"/>",
-                     "<Setter TargetName=\"b\" Property=\"Background\" Value=\"#653847\"/><Setter TargetName=\"b\" Property=\"BorderBrush\" Value=\"#D5B578\"/>");
+        var focus = $"<Trigger Property=\"IsKeyboardFocused\" Value=\"True\"><Setter TargetName=\"b\" Property=\"BorderBrush\" Value=\"{ThemeColor("ButtonFocus")}\"/><Setter TargetName=\"b\" Property=\"BorderThickness\" Value=\"2\"/></Trigger>";
+        var hover = "<Trigger Property=\"IsMouseOver\" Value=\"True\">";
+        xaml = xaml.Replace(hover, $"{hover}<Setter TargetName=\"b\" Property=\"Background\" Value=\"{ThemeColor("ButtonHoverBackground")}\"/>");
+        return xaml.Replace(marker, focus + marker);
     }
 
     private readonly Dictionary<string,bool> openSections = new();
@@ -65,10 +46,15 @@ public partial class MainWindow
 
     private static (string Path,string Help) ToolDesign(EditorTool tool) => tool switch
     {
+        EditorTool.Brush3D => ("M3,9 L11,3 21,7 19,18 9,21 3,15 Z M3,9 L10,13 21,7 M10,13 L9,21","Placez des points sur les faces. Maj-glissez pour extruder, puis validez."),
+        EditorTool.Clip3D => ("M3,6 H21 V19 H3 Z M17,2 L7,22","Placez deux ou trois points pour définir le plan de coupe."),
+        EditorTool.Shear3D => ("M3,20 L8,6 H21 L16,20 Z M5,3 H18 L15,1","Glissez un côté de la boîte de sélection pour la cisailler."),
         EditorTool.Select => ("M4,2 L19,13 L12,14 L9,21 Z","Sélectionnez des points, des arêtes ou des zones pour les modifier."),
         EditorTool.Draw => ("M3,20 L4,15 L15,4 L20,9 L9,20 Z M12,7 L17,12 M4,15 L9,20","Placez des points successifs pour tracer un contour."),
         EditorTool.Dimension => ("M2,5 V19 M22,5 V19 M3,12 H21 M8,8 L3,12 L8,16 M16,8 L21,12 L16,16","Placez deux points pour afficher la distance qui les sépare."),
         EditorTool.Erase => ("M3,14 L14,3 L21,10 L10,21 H8 Z M7,10 L14,17 M10,21 H22","Effacez une arête ou le remplissage d’une zone."),
+        EditorTool.Patch3D => ("M3,5 Q12,1 21,6 L19,20 Q11,14 2,19 Z M3,12 Q12,7 20,13 M11,3 L10,17","Modifiez les points de contrôle du patch."),
+        EditorTool.Sweep3D => ("M2,18 L8,21 12,17 6,14 Z M6,14 Q16,12 15,4 L20,2 23,5 18,8 Z M12,17 Q20,14 18,8","Prolongez la section sélectionnée."),
         EditorTool.Paint => ("M3,12 L12,3 L20,11 L11,20 Z M4,13 H17 M8,2 L13,7 M20,15 Q25,21 20,21 Q16,21 20,15 Z","Appliquez une couleur, un motif ou un dégradé."),
         EditorTool.Shapes => ("M3,4 H15 V16 H3 Z M16,9 A6,6 0 1 1 10,17","Tracez un rectangle, un cercle ou un escalier."),
         EditorTool.Annotation => ("M3,7 V3 H21 V7 M12,3 V21 M7,21 H17","Placez ou modifiez une annotation sur le plan."),
@@ -87,17 +73,41 @@ public partial class MainWindow
     {
         if (!glyphs.TryGetValue(geometry, out var shape))
         {
-            shape = Geometry.Parse(geometry);
+            // Only fill closed silhouettes. Open strokes (arrows, cube seams) must not
+            // acquire the implicit closing triangle that WPF uses for normal fills.
+            var outline = PathGeometry.CreateFromGeometry(Geometry.Parse(geometry));
+            foreach (var figure in outline.Figures) figure.IsFilled = figure.IsClosed;
+            shape = outline;
             shape.Freeze();
             glyphs.Add(geometry, shape);
         }
-        var path = new Path { Data=shape, Stretch=Stretch.Uniform, Width=20, Height=20,
-            StrokeThickness=1.65, StrokeLineJoin=PenLineJoin.Round, StrokeStartLineCap=PenLineCap.Round, StrokeEndLineCap=PenLineCap.Round };
-        path.SetBinding(Shape.StrokeProperty,new System.Windows.Data.Binding("Foreground"){Source=button});
+        var path = new Path
+        {
+            Data = shape, Style = GlyphStyle, Stretch = Stretch.Uniform, Width = 20, Height = 20,
+            StrokeThickness = IconStrokeWidth, StrokeLineJoin = PenLineJoin.Miter, StrokeMiterLimit = IconMiterLimit,
+            StrokeStartLineCap = PenLineCap.Flat, StrokeEndLineCap = PenLineCap.Flat
+        };
         button.Content = path;
         CompactButton(button, title);
     }
 
+    private const double IconStrokeWidth = 1.25, IconMiterLimit = 4.5;
+    private static readonly Brush IconFill = EditorCanvas.Brush("#C5CAD0");
+    private static readonly Style GlyphStyle = CreateGlyphStyle();
+    private static Style CreateGlyphStyle()
+    {
+        var style = new Style(typeof(Path));
+        style.Setters.Add(new Setter(Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground")
+        {
+            RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(Button), 1)
+        }));
+        style.Setters.Add(new Setter(Shape.FillProperty, IconFill));
+        var disabled = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
+        disabled.Setters.Add(new Setter(Shape.StrokeProperty, Brushes.Gray));
+        disabled.Setters.Add(new Setter(Shape.FillProperty, Brushes.LightGray));
+        style.Triggers.Add(disabled);
+        return style;
+    }
     private static readonly Dictionary<string, Geometry> glyphs = new();
     private static void CompactButton(Button button, string title)
     {
@@ -121,7 +131,7 @@ public partial class MainWindow
     {
         ("Appliquer les coordonnées",CheckGlyph), ("Appliquer la hauteur",CheckGlyph),
         ("Appliquer la rotation",CheckGlyph), ("Appliquer l’échelle",CheckGlyph),
-        ("Appliquer le miroir",CheckGlyph), ("Appliquer le booléen",CheckGlyph),
+        ("Appliquer le miroir",CheckGlyph),
         ("Appliquer la cote",CheckGlyph), ("Appliquer le texte",CheckGlyph),
         ("Appliquer le jeton",CheckGlyph), ("Appliquer le dégradé",CheckGlyph),
         ("Appliquer à l’image",CheckGlyph), ("Utiliser les réglages du jeton",CheckGlyph),

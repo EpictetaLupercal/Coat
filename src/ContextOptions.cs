@@ -14,29 +14,91 @@ public partial class MainWindow
 
     private Border CreateContextBar()
     {
-        contextOptions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 4, 12, 4) };
-        contextBar = new Border
+        contextBar = CreateContextFrame(out contextOptions);
+        return contextBar;
+    }
+
+    private Border CreateContextFrame(out StackPanel options)
+    {
+        options = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 4, 12, 4) };
+        var frame = new Border
         {
-            Child = contextOptions, Background = B("#1B2430"), BorderBrush = B("#2B3645"),
+            Child = new ScrollViewer
+            {
+                Content = options,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+            },
+            Background = ThemeBrush("ToolbarBackground"), BorderBrush = B("#2B3645"),
             BorderThickness = new Thickness(0, 0, 0, 1), Visibility = Visibility.Collapsed
         };
-        AutomationProperties.SetName(contextBar, L.T("Options de l’outil"));
-        return contextBar;
+        AutomationProperties.SetName(frame, L.T("Options de l’outil"));
+        return frame;
     }
 
     private void UpdateContextBar()
     {
-        contextOptions.Children.Clear();
-        selectionModeButtons.Clear();
         contextOffset = null;
-        contextBar.Visibility = Canvas.Tool is EditorTool.Select or EditorTool.Shapes ? Visibility.Visible : Visibility.Collapsed;
-        if (Canvas.Tool == EditorTool.Select)
+        UpdateProjectContextBar();
+        if(SharedBrushPane is {} shared && Canvas.Tool==EditorTool.Select && shared.ActiveTool is not (EditorTool.Shapes or EditorTool.Brush3D or EditorTool.None))
+            PopulateContextBar(contextBar,contextOptions,shared.ActiveTool,shared);
+        else PopulateContextBar(contextBar, contextOptions, Canvas.Tool);
+    }
+
+    private void UpdateProjectContextBar()
+    {
+        if (dualLayout != DualLayout.Off && projectPane != null && projectContextBar != null && projectContextOptions != null)
+            PopulateContextBar(projectContextBar, projectContextOptions, projectPane.ActiveTool, projectPane);
+    }
+
+    private void PopulateContextBar(Border frame, Panel options, EditorTool activeTool, Project3DPane? project = null)
+    {
+        if (frame == contextBar) syncPlanArch = null;
+        else if (frame == projectContextBar) syncPerspectiveArch = null;
+        options.Children.Clear();
+        frame.Visibility = frame == projectContextBar || activeTool is EditorTool.Select or EditorTool.Shapes or EditorTool.Brush3D or EditorTool.Clip3D or EditorTool.Shear3D or EditorTool.Sweep3D or EditorTool.Patch3D ? Visibility.Visible : Visibility.Collapsed;
+        if (activeTool == EditorTool.Select)
         {
-            AddSelectionModeButtons(contextOptions);
-            AddToolbarDivider(contextOptions);
-            TransformOptions(contextOptions);
+            var pane = project ?? EnsureBrushPane();
+            bool inPlan = frame == contextBar;
+            void FocusView()
+            {
+                if (inPlan) Canvas.Focus();
+                else pane.Focus();
+            }
+            var construct = Button("", () => { DefaultBrushTool(); FocusView(); });
+            IconButton(construct, L.T("Construire un brush"),
+                "M2,8 L10,4 18,8 V17 L10,21 2,17 Z M2,8 L10,12 18,8 M10,12 V21 M20,1 V7 M17,4 H23",
+                L.T("Glissez pour construire la forme choisie."));
+            SetActive(construct, pane.ConstructionMode);
+            construct.Foreground = B("#FFAC63");
+            options.Children.Add(construct);
+            AddSelectionModeButtons(options, pane);
+            var whole = Button("", () =>
+            {
+                pane.SetObjectMode(true);
+                SetProjectTool(pane, EditorTool.Select);
+                FocusView();
+            });
+            IconButton(whole, L.T("Sélection d’objets"),
+                "M3,8 L12,3 21,8 V17 L12,22 3,17 Z M3,8 L12,13 21,8 M12,13 V22",
+                L.T("Sélectionnez des brushes entiers par clic ou par rectangle."));
+            SetActive(whole, pane.ObjectMode && !pane.ConstructionMode);
+            whole.Foreground = ToolColor(EditorTool.Select);
+            options.Children.Add(whole);
+            AddToolbarDivider(options);
+            if (pane.ConstructionMode)
+            {
+                BrushCreationOptions(options, pane, frame == projectContextBar);
+                if (Canvas.HasFramableSelection) AddToolbarDivider(options);
+            }
+            TransformOptions(options, project, frame == contextBar);
         }
-        else if (Canvas.Tool == EditorTool.Shapes) ShapeOptions(contextOptions);
+        else if(project!=null && activeTool is EditorTool.Clip3D or EditorTool.Brush3D or EditorTool.Shear3D or EditorTool.Sweep3D or EditorTool.Patch3D) BrushToolOptions(options,project);
+        else if (activeTool == EditorTool.Shapes)
+        {
+            if (project == null) ShapeOptions(options);
+        }
     }
 
     private void ChooseShape(ShapeKind shape, StairKind? stair = null)

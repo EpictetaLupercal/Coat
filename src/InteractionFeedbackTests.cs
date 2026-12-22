@@ -258,12 +258,10 @@ internal static class InteractionFeedbackTests
         Check(!layer.IsAnimating, "Reduced motion blocks new cues");
 
         var settingsPath = Path.Combine(output, "feedback-preferences.json");
-        var dialog = window.CreatePreferencesWindow(settingsPath);
+        var dialog = window.PreferencesDialog(settingsPath, "Options graphiques");
         dialog.Show(); InterfaceLayoutTests.Layout(dialog);
-        var expander = InterfaceLayoutTests.Children<Expander>(dialog).Single(e => Equals(e.Header, "Interaction Feedback"));
-        expander.IsExpanded = true; InterfaceLayoutTests.Layout(dialog);
-        InterfaceLayoutTests.Children<CheckBox>(expander).Single(b => Equals(b.Content, "Selection effects")).IsChecked = false;
-        InterfaceLayoutTests.Children<CheckBox>(expander).Single(b => Equals(b.Content, "Construction effects")).IsChecked = true;
+        InterfaceLayoutTests.Children<CheckBox>(dialog).Single(b => Equals(b.Content, "Selection effects")).IsChecked = false;
+        InterfaceLayoutTests.Children<CheckBox>(dialog).Single(b => Equals(b.Content, "Construction effects")).IsChecked = true;
         InterfaceLayoutTests.Children<Button>(dialog).Single(b => b.IsDefault).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var settings = ShortcutSettings.Load(settingsPath);
         Check(!settings.SelectionFeedback && settings.ConstructionFeedback, "The preferences dialog saves each feedback switch independently");

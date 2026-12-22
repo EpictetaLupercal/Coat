@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Coat</AssemblyName>
     <RootNamespace>Coat</RootNamespace>
-    <Version>1.7.2</Version>
+    <Version>2.0.0</Version>
     <ApplicationIcon>Assets\Coat.ico</ApplicationIcon>
     <Authors>Epicteta Lupercal</Authors>
     <Company>Epicteta Lupercal</Company>
@@ -19,9 +19,14 @@
   </PropertyGroup>
   <ItemGroup><EmbeddedResource Include="Locales/en.json" /></ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="..\Thèmes\classic.json;..\Thèmes\bordeaux.json;..\Thèmes\light.json;..\Thèmes\synthwave.json" LogicalName="Coat.Themes.%(Filename)%(Extension)" />
+    <Content Include="..\Thèmes\classic.json;..\Thèmes\bordeaux.json;..\Thèmes\light.json;..\Thèmes\synthwave.json" Link="Thèmes\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="OpenTK.GLWpfControl" Version="4.3.6" />
     <PackageReference Include="SkiaSharp" Version="3.119.1" />
     <PackageReference Include="MoonSharp" Version="2.0.0" />
+    <PackageReference Include="AssimpNetter" Version="6.0.6" />
   </ItemGroup>
   <ItemGroup><Resource Include="..\docs\images\coat-logo.png" Link="Assets\CoatLogo.png" /></ItemGroup>
   <ItemGroup><Content Include="..\sounds\*.wav" Link="sounds\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
