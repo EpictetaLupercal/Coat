@@ -1,4 +1,4 @@
-[**Coat 2  Windows x64**]([https://github.com/EpictetaLupercal/Coat/releases](https://github.com/EpictetaLupercal/Coat/blob/main/Coat-2.0.0-Windows-x64.zip)) · Local package: `dist/Coat-2.0.0-Windows-x64.zip`
+[**Coat 2  Windows x64**](https://github.com/EpictetaLupercal/Coat/raw/refs/heads/main/Coat-2.0.0-Windows-x64.zip)· Local package: `dist/Coat-2.0.0-Windows-x64.zip`
 
 # Coat 2.0.0
 
