@@ -1,4 +1,4 @@
-[**Download for Windows x64**](https://github.com/EpictetaLupercal/Coat/releases) · [User guide](docs/README-English.md) · [Guide français](docs/Guide-Francais.md)
+[**Download for Windows x64**](https://github.com/EpictetaLupercal/Coat/raw/refs/heads/main/Coat-2.0.0-Windows-x64.zip) · [User guide](docs/README-English.md) · [Guide français](docs/Guide-Francais.md)
 
 # Coat 2.0
 
