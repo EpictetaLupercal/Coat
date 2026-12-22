@@ -1,23 +1,28 @@
-[**Coat 2  Windows x64**](https://github.com/EpictetaLupercal/Coat/raw/refs/heads/main/Coat-2.0.0-Windows-x64.zip)· Local package: `dist/Coat-2.0.0-Windows-x64.zip`
+[**Download for Windows x64**](https://github.com/EpictetaLupercal/Coat/releases) · [User guide](docs/README-English.md) · [Guide français](docs/Guide-Francais.md)
 
-# Coat 2.0.0
+# Coat 2.0
 
-<img src="docs/images/coat-logo.png" width="128" alt="Coat logo">
+Coat is a 2D and 3D level editor for Windows by **Epicteta Lupercal**. Sketch a floor plan on a grid, turn filled areas into floors and walls, then refine the geometry and textures in 3D. Work side by side or put each view on its own monitor.
 
-Coat is a 2D and 3D level editor by Epicteta Lupercal. Sketch a plan, build and texture convex brushes, and edit the same level from both views. Open and save Quake maps in Valve 220 format or keep a complete editable project in a `.coat` file.
+![Coat’s 2D workspace with a floor plan, drawing tools and level inspector](docs/images/coat-interface.png)
 
-![Coat showing a level plan, the drawing toolbar and the level inspector](docs/images/coat-interface.png)
+## Get started
 
-Extract the Windows ZIP, keep its files together and run **Coat.exe**. The application requires the [.NET 8 Desktop Runtime for Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0).
+1. Install the [.NET 8 Desktop Runtime for Windows x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0).
+2. Extract the Windows ZIP and run **Coat.exe**.
+3. Open a `.map` or `.coat` file, or start a new level. Move in 3D with **WASD** or **ZQSD** and hold **Shift** to move faster.
 
-## Release highlights
+## Save your work
 
-Use **File → Save As** to choose a Coat project or a Valve 220 map. **Ctrl+S** updates the active file. Use **.coat** for editable 2D plans, groups, annotations, parametric arches, embedded images and project progress. A **.map** stores brush geometry, material references, UVs and supported entities and patches. **Export to .map** writes a separate copy and keeps the current project active.
+Use **File → Save As** to choose a format. **Ctrl+S** updates the active file.
 
-## 3D keyboard controls
+- **`.coat`** keeps the complete project, including editable plans, groups, annotations and parametric arches.
+- **`.map`** saves brushes, materials, UVs and supported entities and patches in Valve 220 format.
 
-Choose **Preferences → Keyboard Shortcuts → Keyboard layout**. Automatic follows Windows. Use ZQSD on AZERTY or WASD on QWERTY. Hold Shift to move 50% faster, up to 4×. Ctrl+G groups the selection and Ctrl+Shift+G ungroups it in either view. Choose Custom to restore your own movement keys.
+To keep editing your Coat project while testing a map in another tool, use **File → Export to .map**.
 
-[English user guide](docs/README-English.md) · [Guide français](docs/Guide-Francais.md) · [Full release notes](docs/CHANGELOG-English.md)
+## Build from source
 
-To build the current source on Windows x64, install the .NET 8 SDK and run `./build.ps1`. Run `./test.ps1` for regression checks.
+Install the [.NET 8 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) and run `./build.ps1` in PowerShell from the project folder. Launch `app/Coat.exe`.
+
+[Lua plugins](docs/LUA-PLUGINS.md) · [Release notes](docs/CHANGELOG-English.md)
